@@ -120,11 +120,16 @@ The service sends these types; the gateway calls them through `app.deps.alert(..
 | Group | Types |
 |---|---|
 | Existing | `deposit` `withdrawal` `loan_disburse` `loan_repay` `transfer` `pin` `activation` `mobile_blocked` |
-| Lifecycle | `registration_received` `registration_approved` `registration_rejected` `member_suspended` |
+| Lifecycle | `registration_received` `registration_approved` `registration_rejected` `member_suspended` `member_reactivated` |
 | Payments and fees | `payment_received` `payment_failed` `subscription_due` `subscription_overdue` |
 | Savings | `savings_reminder` `contribution_missed` `goal_reached` |
 | Institutions and children | `signatory_approval_needed` `child_adult_notice` |
-| Content | `announcement` |
+| Content and support | `announcement` `support_reply` |
+| Operations (monitor → on-call phone) | `ops_alert` |
+
+Service events may carry `"channels": ["sms", "whatsapp"]` (the member's preferences from
+`app/notify.py`); this can only narrow what the template enables. The gateway's own list is
+`app/alerts.py` `TYPES` and must stay in step with `alerts/src/templates.js`.
 
 **OTP** has a separate service-only endpoint, `POST /v1/otp {phone|email, purpose, code}`:
 - The template is fixed and can't be edited.
@@ -144,3 +149,42 @@ The service sends these types; the gateway calls them through `app.deps.alert(..
 | G Platform, content, security | 3.6 announcements, 3.7 reporting / audit / users, 5.4, 7 | `app/routers/{content,statements,engagement}.py`, `desk/{announcements,support,audit-trail}.html` + js, Desk 2FA and branding (`desk/assets/api.js` login flow, `desk/login.html`, `desk/assets/brand.*`), `deploy/production/**` except `caddy/routes.caddy` member route, monitoring, RAT excludes |
 
 Cross-workstream calls go through the contracts above. If you need something from another module that isn't here, write a minimal stub in your own test fakes and note it in your report. Don't edit their files.
+
+
+## Integration status (feature/zera-platform)
+
+All seven workstreams are merged. Cross-module decisions taken at integration:
+
+- **Staff 2FA is enforced by the gateway too.** When Fineract's `/authentication` reports
+  `isTwoFactorAuthenticationRequired`, every `/v1/admin/*` call needs a valid `X-Staff-TFA-Token`
+  (checked with `GET /twofactor`). Only the gateway service user holds `BYPASS_TWOFACTOR`.
+- **Suspension** (registration module) is enforced centrally in `app.main`: login, activation and
+  every member call answer `423 suspended`, and suspending ends the member's sessions.
+- **Fineract client**: modules use the public `put`, `delete`, `upload`, `get_bytes`, `post_v2` and
+  `as_staff` (calls made with the Desk user's own credentials and 2FA token) — never private attributes.
+- **Payments in production** refuse mock/sandbox adapters (`PAYMENTS_REQUIRE_LIVE=true`) and offer no
+  channel until `PAYMENTS_CHANNELS` is set; credentials live in `deploy/production/gateway.env`.
+- **Reconciliation ↔ Payments**: `app.payments.adapters()` lists provider adapters for statement
+  pulls; manual allocations create `succeeded` intents that `posted.post_intent()` posts.
+- **Datatables**: institutions and groups mirror onto the columns in `datatables.json`;
+  `m_group_profile` and `m_group_signatory` hang off `m_group` (informal groups).
+- **Caddy**: the strict CSP applies everywhere except `/member/*`, which needs `'wasm-unsafe-eval'`.
+
+## Go-live checklist (needs Zera / production input)
+
+1. **Fineract tenant setup**, in order: `deploy/finance/zera/apply_zera.py --apply` (chart, charges,
+   share and savings products — rates are drafts pending Board decisions in `REVIEW.md`), then
+   `apply_datatables.py --apply`, then write the printed fragment into the gateway's `scheme.json`.
+2. Code values must exist: genders "Male"/"Female", identifier types "National ID"/"Passport", and
+   at least one `ClientRejectReason`.
+3. `scripts/create-gateway-user.sh` (re-run after the datatables exist, and before enabling 2FA);
+   keep `CREATE_CLIENT` out of maker-checker for that role.
+4. `scripts/enable-2fa.sh` once every staff user has an e-mail address.
+5. Live payment accounts: MTN MoMo Collections, Airtel Money, Flutterwave, Scheme bank account →
+   `gateway.env`, then `PAYMENTS_CHANNELS`. Confirm the statement column layouts in Desk ▸
+   Reconciliation ▸ mappings against real exports.
+6. SMTP (e-mail OTP, reports, notifications), Africa's Talking / LipeChat (`alerts.env`), Firebase
+   project for push, Apple and Google signing for store builds, brand assets (`ug.zera.member` is a placeholder).
+7. Verify on staging that paying a fee charge posts to income (the suspected Fineract 1.16 client-charge
+   income-account bug; fallback is a monthly journal — see `deploy/finance/zera/README.md`).
+8. Legal review of `data-protection.md` (DPPA 2019 sections and breach timing).
