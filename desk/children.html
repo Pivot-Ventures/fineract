@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Children's accounts · Phaneroo SACCO</title>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body data-page="children">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div class="status-bar" id="status-bar" role="alert" hidden></div>
+<div class="app-shell">
+
+<aside class="sidebar" id="sidebar" aria-label="Main navigation">
+  <div class="sidebar-brand">
+    <div class="brand-mark" aria-hidden="true">P</div>
+    <div class="brand-text"><strong>Phaneroo SACCO</strong><span>Member desk · UGX</span></div>
+  </div>
+  <nav class="sidebar-nav" aria-label="Sections">
+    <div class="nav-group"><div class="nav-group-label">Overview</div>
+      <a class="nav-link" data-nav="dashboard" href="dashboard.html"><span class="nav-icon" aria-hidden="true">▣</span> Dashboard</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Front office</div>
+      <a class="nav-link" data-nav="teller" href="teller.html"><span class="nav-icon" aria-hidden="true">💱</span> Teller day desk</a>
+      <a class="nav-link" data-nav="tellers" href="tellers.html"><span class="nav-icon" aria-hidden="true">🖥</span> Tellers &amp; cashiers</a>
+      <a class="nav-link" data-nav="cashier-eod" href="cashier-eod.html"><span class="nav-icon" aria-hidden="true">⚖</span> Cashier EOD / settle</a>
+      <a class="nav-link" data-nav="collections" href="collections.html"><span class="nav-icon" aria-hidden="true">📥</span> Collections / overdue</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Members</div>
+      <a class="nav-link" data-nav="clients" href="clients.html"><span class="nav-icon" aria-hidden="true">👤</span> Clients</a>
+      <a class="nav-link" data-nav="onboard" href="client-onboard.html"><span class="nav-icon" aria-hidden="true">＋</span> Onboard member</a>
+      <a class="nav-link" data-nav="groups" href="groups.html"><span class="nav-icon" aria-hidden="true">👥</span> Groups</a>
+      <a class="nav-link" data-nav="centres" href="centres.html"><span class="nav-icon" aria-hidden="true">⌖</span> Centres</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Portfolio</div>
+      <a class="nav-link" data-nav="loans" href="loans.html"><span class="nav-icon" aria-hidden="true">📋</span> Loans</a>
+      <a class="nav-link" data-nav="loan-apply" href="loan-apply.html"><span class="nav-icon" aria-hidden="true">✎</span> Loan application</a>
+      <a class="nav-link" data-nav="savings" href="savings.html"><span class="nav-icon" aria-hidden="true">💰</span> Savings &amp; deposits</a>
+      <a class="nav-link" data-nav="shares" href="shares.html"><span class="nav-icon" aria-hidden="true">◈</span> Shares</a>
+      <a class="nav-link" data-nav="fixed-deposits" href="fixed-deposits.html" data-perm="READ_FIXEDDEPOSITACCOUNT"><span class="nav-icon" aria-hidden="true">⏳</span> Fixed deposits</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Products</div>
+      <a class="nav-link" data-nav="products" href="products-loans.html"><span class="nav-icon" aria-hidden="true">🏷</span> Products &amp; charges</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Accounting</div>
+      <a class="nav-link" data-nav="accounting" href="accounting.html"><span class="nav-icon" aria-hidden="true">📒</span> Chart of accounts</a>
+      <a class="nav-link" data-nav="journals" href="journals.html"><span class="nav-icon" aria-hidden="true">☰</span> Journal entries</a>
+      <a class="nav-link" data-nav="journal" href="journal-entry.html"><span class="nav-icon" aria-hidden="true">✎</span> Create journal</a>
+      <a class="nav-link" data-nav="closing" href="closing-entries.html"><span class="nav-icon" aria-hidden="true">🔒</span> Closing entries</a>
+      <a class="nav-link" data-nav="mappings" href="financial-mappings.html"><span class="nav-icon" aria-hidden="true">↔</span> Financial mappings</a>
+      <a class="nav-link" data-nav="rules" href="accounting-rules.html"><span class="nav-icon" aria-hidden="true">⚙</span> Rules / frequent</a>
+      <a class="nav-link" data-nav="accruals" href="accruals.html"><span class="nav-icon" aria-hidden="true">⏱</span> Accruals / provisioning</a>
+      <a class="nav-link" data-nav="trial" href="trial-balance.html"><span class="nav-icon" aria-hidden="true">⚖</span> Trial balance</a>
+      <a class="nav-link" data-nav="is" href="income-statement.html"><span class="nav-icon" aria-hidden="true">📈</span> Income statement</a>
+      <a class="nav-link" data-nav="bs" href="balance-sheet.html"><span class="nav-icon" aria-hidden="true">📊</span> Balance sheet</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Organization</div>
+      <a class="nav-link" data-nav="offices" href="offices.html"><span class="nav-icon" aria-hidden="true">🏢</span> Offices / staff</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Reports</div>
+      <a class="nav-link" data-nav="reports" href="reports.html"><span class="nav-icon" aria-hidden="true">📊</span> Report catalog</a>
+      <a class="nav-link" data-nav="statement" href="member-statement.html"><span class="nav-icon" aria-hidden="true">📄</span> Member statement</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Admin</div>
+      <a class="nav-link" data-nav="staff" href="staff.html" data-perm="READ_STAFF"><span class="nav-icon" aria-hidden="true">🪪</span> Staff</a>
+      <a class="nav-link" data-nav="users" href="users.html" data-perm="READ_USER"><span class="nav-icon" aria-hidden="true">🔑</span> Users</a>
+      <a class="nav-link" data-nav="roles" href="roles.html" data-perm="READ_ROLE"><span class="nav-icon" aria-hidden="true">🛡</span> Roles &amp; permissions</a>
+    </div>
+  </nav>
+  <div class="sidebar-foot"><div id="sidebar-tenant">Phaneroo SACCO</div></div>
+</aside>
+
+  <div class="main">
+
+<header class="topbar">
+  <button class="mobile-toggle" type="button" data-toggle-sidebar aria-label="Open menu" aria-controls="sidebar">☰</button>
+  <div class="topbar-search" role="search"><span class="search-ico" aria-hidden="true">⌕</span>
+    <label for="global-search" class="sr-only">Search members, loans and savings</label>
+    <input id="global-search" type="search" placeholder="Search member, account no, phone…" /></div>
+  <span class="chip" id="office-chip" hidden></span>
+  <div class="topbar-right">
+    <span class="user-name" id="user-name"></span>
+    <div class="avatar" id="user-avatar" aria-hidden="true">?</div>
+    <button type="button" class="btn btn-sm btn-ghost" id="logout-btn">Log out</button>
+  </div>
+</header>
+
+    <main class="content" id="main-content">
+      <div class="page-header">
+        <div><h1>Children's accounts</h1><p class="page-sub">Savings and shares held for children by verified parents or guardians. Verify guardianship before the account opens; hand the account over when the child turns 18.</p></div>
+        <div class="btn-group"><button type="button" class="btn btn-amber" id="ch-new-btn" data-perm="CREATE_CLIENT">＋ Register child</button></div>
+      </div>
+
+      <div class="card" id="ch-new" hidden><div class="card-h"><h2>Register a child</h2></div>
+        <div class="card-b"><form id="ch-new-form" novalidate>
+          <div class="form-grid">
+            <div class="form-row"><label for="cn-guardian">Parent / guardian (client #) *</label><input id="cn-guardian" inputmode="numeric" maxlength="12" required /></div>
+            <div class="form-row"><label for="cn-relationship">Relationship *</label><select id="cn-relationship"><option value="parent">Parent</option><option value="guardian">Legal guardian</option></select></div>
+            <div class="form-row"><label for="cn-first">Child's first name *</label><input id="cn-first" maxlength="60" required autocomplete="off" /></div>
+            <div class="form-row"><label for="cn-middle">Middle name</label><input id="cn-middle" maxlength="60" autocomplete="off" /></div>
+            <div class="form-row"><label for="cn-last">Last name *</label><input id="cn-last" maxlength="60" required autocomplete="off" /></div>
+            <div class="form-row"><label for="cn-dob">Date of birth *</label><input id="cn-dob" type="date" required /></div>
+            <div class="form-row"><label for="cn-doc-id">Birth certificate / ID *</label><input id="cn-doc-id" type="file" accept="application/pdf,image/jpeg,image/png" /></div>
+            <div class="form-row"><label for="cn-doc-proof">Proof of guardianship (guardians)</label><input id="cn-doc-proof" type="file" accept="application/pdf,image/jpeg,image/png" /></div>
+          </div>
+          <div class="btn-group"><button type="submit" class="btn btn-amber">Submit for verification</button><button type="button" class="btn btn-ghost" id="ch-new-cancel">Cancel</button></div>
+        </form></div></div>
+
+      <div data-tabs>
+        <div class="tabs">
+          <button class="tab active" data-tab="queue" type="button">Verification queue <span class="mono" id="ch-count-queue"></span></button>
+          <button class="tab" data-tab="all" type="button">All children</button>
+          <button class="tab" data-tab="transitions" type="button">Turning 18 <span class="mono" id="ch-count-transitions"></span></button>
+          <button class="tab" data-tab="requests" type="button">Withdrawal requests <span class="mono" id="ch-count-requests"></span></button>
+        </div>
+        <div class="tab-panel active" data-panel="queue"><div class="card"><div class="card-b table-wrap"><table class="data" id="ch-queue">
+          <thead><tr><th scope="col">Child</th><th scope="col">Age</th><th scope="col">Guardians</th><th scope="col">Flags</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+          <tbody><tr class="loading-row"><td colspan="5">Loading…</td></tr></tbody></table></div></div></div>
+        <div class="tab-panel" data-panel="all"><div class="card"><div class="card-h"><h2>All children</h2>
+          <form class="filters inline" id="ch-filter" role="search">
+            <label for="ch-status" class="sr-only">Status</label>
+            <select id="ch-status"><option value="">All statuses</option><option value="submitted">Waiting for verification</option><option value="active">Active</option><option value="transition_due">Turned 18</option><option value="transitioned">Handed over</option><option value="rejected">Rejected</option></select>
+            <label for="ch-q" class="sr-only">Name</label><input id="ch-q" type="search" placeholder="Child's name" maxlength="80" />
+            <label for="ch-guardian" class="sr-only">Guardian client #</label><input id="ch-guardian" inputmode="numeric" placeholder="Guardian client #" maxlength="12" />
+            <button type="submit" class="btn btn-sm">Filter</button></form></div>
+          <div class="card-b table-wrap"><table class="data" id="ch-all">
+          <thead><tr><th scope="col">Child</th><th scope="col">Age</th><th scope="col">Guardians</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+          <tbody></tbody></table></div></div></div>
+        <div class="tab-panel" data-panel="transitions"><div class="card"><div class="card-b table-wrap"><table class="data" id="ch-transitions">
+          <thead><tr><th scope="col">Child</th><th scope="col">Turns 18 on</th><th scope="col" class="text-right">Days left</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+          <tbody></tbody></table></div></div></div>
+        <div class="tab-panel" data-panel="requests"><div class="card"><div class="card-b table-wrap"><table class="data" id="ch-requests">
+          <thead><tr><th scope="col">Request</th><th scope="col">Child #</th><th scope="col">Guardian #</th><th scope="col" class="text-right">Amount</th><th scope="col"><span class="sr-only">Decide</span></th></tr></thead>
+          <tbody></tbody></table></div></div></div>
+      </div>
+
+      <div class="card" id="ch-detail" hidden><div class="card-h"><h2 id="cd-title">Child</h2>
+          <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-amber" id="cd-verify" data-perm="ACTIVATE_CLIENT" hidden>Guardianship verified — open accounts</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="cd-reject" data-perm="ACTIVATE_CLIENT" hidden>Reject</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="cd-start" data-perm="UPDATE_CLIENT" hidden>Start handover</button>
+            <button type="button" class="btn btn-sm btn-amber" id="cd-complete" data-perm="UPDATE_CLIENT" hidden>Complete handover (adult KYC done)</button>
+            <a class="btn btn-sm btn-ghost" id="cd-client-link" href="clients.html">Open client</a>
+            <button type="button" class="btn btn-sm btn-ghost" id="cd-close">Close</button>
+          </div></div>
+        <div class="card-b">
+          <p><span class="chip" id="cd-status"></span> <span id="cd-flags"></span></p>
+          <div class="meta-list" id="cd-meta"></div>
+          <h3>Guardian links</h3>
+          <div class="table-wrap"><table class="data" id="cd-guardians">
+            <thead><tr><th scope="col">Client #</th><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Status</th><th scope="col"><span class="sr-only">End</span></th></tr></thead><tbody></tbody></table></div>
+          <form class="filters" id="cd-guardian-form" data-perm="UPDATE_CLIENT">
+            <label for="cg-client">Add parent/guardian (client #)</label><input id="cg-client" inputmode="numeric" maxlength="12" />
+            <label for="cg-rel">Relationship</label><select id="cg-rel"><option value="parent">Parent</option><option value="guardian">Legal guardian</option></select>
+            <label for="cg-reason">Reason *</label><input id="cg-reason" maxlength="300" />
+            <button type="submit" class="btn btn-sm">Link</button>
+          </form>
+          <h3>Documents</h3>
+          <ul id="cd-docs"></ul>
+          <form class="filters" id="cd-doc-form" data-perm="CREATE_DOCUMENT UPDATE_CLIENT">
+            <label for="cdoc-kind">Type</label><select id="cdoc-kind"><option value="birth_certificate">Birth certificate</option><option value="national_id">National ID</option><option value="passport">Passport</option><option value="guardianship_proof">Proof of guardianship</option><option value="other">Other</option></select>
+            <label for="cdoc-file">File</label><input id="cdoc-file" type="file" accept="application/pdf,image/jpeg,image/png" />
+            <button type="submit" class="btn btn-sm">Upload</button>
+          </form>
+        </div></div>
+    </main>
+  </div>
+</div>
+  <script src="assets/api.js"></script>
+  <script src="assets/app.js"></script>
+  <script src="assets/children.js"></script>
+</body>
+</html>
