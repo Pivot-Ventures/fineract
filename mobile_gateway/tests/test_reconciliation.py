@@ -586,3 +586,15 @@ def test_fineract_cross_check(env):
                      "reason": "Fineract txn re-posted manually as 904"}).json()
     assert c.post(f"/v1/admin/recon/proposals/{p['id']}/approve", headers=hdr("maker")).status_code == 403
     assert c.post(f"/v1/admin/recon/proposals/{p['id']}/approve", headers=hdr("checker")).json()["status"] == "executed"
+
+
+def test_allocate_refused_while_line_has_a_live_intent(env):
+    c, _, st, _ = env
+    add_intent(st, "pi_air_pending", amount=100000, channel="airtel", status="pending", provider_ref="AIR77")
+    imp(c, "csv", "airtel.csv", profile="airtel_money")
+    ln = lines(st)["AIR77"]
+    assert ln["match_status"] == "disputed" and "re-verify" in ln["match_reason"]
+    r = c.post("/v1/admin/recon/proposals", headers=hdr("maker"),
+               json={"lineId": ln["id"], "action": "allocate", "reason": "member says it is savings",
+                     "clientId": 1, "purpose": "savings_deposit", "targetId": 11})
+    assert r.status_code == 422 and r.json()["code"] == "has_intent"

@@ -940,8 +940,9 @@ async def import_preview(body: ImportBody, staff: Staff = Depends(staff_need(*MA
                             (_sha256(body.content.encode()).hexdigest(),)).fetchone()
     dates = sorted(ln.value_date for ln in lines)
     return {"provider": provider, "channel": channel, "profile": profile, "count": len(lines),
-            "credits": sum(ln.amount for ln in lines if ln.direction == "credit"),
-            "debits": sum(ln.amount for ln in lines if ln.direction == "debit"),
+            "credits": sum(ln.amount for ln in lines if ln.direction == "credit" and ln.txn_status == "success"),
+            "debits": sum(ln.amount for ln in lines if ln.direction == "debit" and ln.txn_status == "success"),
+            "notSuccessful": sum(1 for ln in lines if ln.txn_status != "success"),
             "periodFrom": dates[0] if dates else None, "periodTo": dates[-1] if dates else None,
             "alreadyImportedLines": known, "alreadyImportedFile": already["id"] if already else None,
             "lines": [_preview_line(ln) for ln in lines[:50]], "errors": errors[:50], "errorCount": len(errors)}
@@ -1064,9 +1065,10 @@ async def propose(body: ProposalBody, staff: Staff = Depends(staff_need(*MAKER))
         if body.action == "allocate":
             if line["direction"] != "credit" or line["txn_status"] != "success":
                 raise ApiError(422, "not_allocatable", "Only successful incoming lines can be allocated to a member.")
-            if current is not None and current["status"] in ("posted", "succeeded"):
-                raise ApiError(422, "has_intent", "This line is tied to an intent that already holds the money. "
-                                                  "Reverse that posting first, or accept the line.")
+            if current is not None and current["status"] not in ("failed", "expired", "reversed"):
+                raise ApiError(422, "has_intent", f"This line is tied to payment {current['reference']} "
+                                                  f"({current['status']}). Re-verify or reverse that payment first, "
+                                                  "or resolve the line another way; allocating would credit twice.")
             if not (body.clientId and body.purpose and body.targetId):
                 raise ApiError(422, "missing_fields", "Choose the member, purpose and account.")
             target_type = await _check_target(body.clientId, body.purpose, body.targetId)
