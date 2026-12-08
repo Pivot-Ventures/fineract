@@ -11,6 +11,13 @@
   var IDLE_MS = 30 * 60 * 1000;
   var IDLE_WARN_MS = 28 * 60 * 1000;
   var ABSOLUTE_MS = 12 * 60 * 60 * 1000;
+  /* Fineract two-factor access token: Desk stops using it TFA_MARGIN_MS before its validTo
+     (Fineract has no refresh endpoint, so "renewing" means a new one-time code at sign-in). */
+  var TFA_MARGIN_MS = 10 * 60 * 1000;
+  var TFA_WARN_MS = 5 * 60 * 1000;
+  var TFA_HEADER = "Fineract-Platform-TFA-Token";
+  var STAFF_TFA_HEADER = "X-Staff-TFA-Token";
+  var GATEWAY = "/mobile/api";
   var uid = 0;
 
   function nextId(prefix) {
@@ -67,11 +74,19 @@
     return n || Date.now();
   }
 
-  /* Returns "", "idle" or "expired" */
+  /* Milliseconds left before Desk must ask for a new one-time code; Infinity without 2FA. */
+  function tfaRemainingMs(sess) {
+    sess = sess || loadSession();
+    if (!sess || !sess.tfaToken || !sess.tfaValidToMs) return Infinity;
+    return sess.tfaValidToMs - TFA_MARGIN_MS - Date.now();
+  }
+
+  /* Returns "", "idle", "expired" or "tfa" */
   function sessionExpiry(sess) {
     if (!sess) return "";
     var now = Date.now();
     if (sess.loggedInAtMs && now - sess.loggedInAtMs > ABSOLUTE_MS) return "expired";
+    if (tfaRemainingMs(sess) <= 0) return "tfa";
     if (now - lastActivity() > IDLE_MS) return "idle";
     return "";
   }
@@ -154,6 +169,8 @@
     if (!headers.Accept) headers.Accept = "application/json";
     var key = opts.authKey || (opts.anonymous ? "" : sess.base64EncodedAuthenticationKey);
     if (key) headers.Authorization = "Basic " + key;
+    var tfa = opts.tfaToken || (opts.anonymous || opts.authKey ? "" : sess.tfaToken);
+    if (tfa) headers[TFA_HEADER] = tfa;
     var url = BASE + path;
     var res;
     try {
@@ -173,7 +190,7 @@
       setStatus("Cannot reach Fineract — data may be stale.");
     }
     if (res.status === 401 && !opts.anonymous && !opts.authKey) {
-      goLogin("expired");
+      goLogin(sess.tfaToken && /two-factor|two factor/i.test(text || "") ? "tfa" : "expired");
       var authErr = new Error("Your session has expired. Please sign in again.");
       authErr.status = 401;
       throw authErr;
@@ -223,13 +240,20 @@
     if (!data || !data.authenticated || !data.base64EncodedAuthenticationKey) {
       throw new Error("Sign-in was not accepted by Fineract.");
     }
-    if (data.isTwoFactorAuthenticationRequired) {
-      throw new Error("Two-factor authentication is not supported in Desk yet — contact your administrator.");
-    }
     var key = String(data.base64EncodedAuthenticationKey).replace(/\\u003d/g, "=").trim();
     if (data.shouldRenewPassword) {
-      return { renewPassword: true, userId: data.userId, authKey: key, tenantId: tenantId };
+      return { renewPassword: true, userId: data.userId, authKey: key, tenantId: tenantId,
+        twoFactorRequired: !!data.isTwoFactorAuthenticationRequired };
     }
+    if (data.isTwoFactorAuthenticationRequired) {
+      /* Nothing is stored until the one-time code is verified: the pending sign-in lives in memory only. */
+      clearSession();
+      return { twoFactor: true, pending: { username: data.username || username, userId: data.userId, tenantId: tenantId, authKey: key, data: data } };
+    }
+    return { session: startSession(data, username, tenantId, key, null) };
+  }
+
+  function startSession(data, username, tenantId, key, tfa) {
     clearSession();
     var sess = {
       username: data.username || username,
@@ -243,8 +267,47 @@
       permissions: data.permissions || [],
       loggedInAtMs: Date.now(),
     };
+    if (tfa && tfa.token) {
+      sess.tfaToken = String(tfa.token);
+      var validTo = Date.parse(tfa.validTo || "");
+      sess.tfaValidToMs = isNaN(validTo) ? Date.now() + 60 * 60 * 1000 : validTo;
+    }
     saveSession(sess);
-    return { session: sess };
+    return sess;
+  }
+
+  /* ---------- two-factor sign-in (Fineract /twofactor) ---------- */
+  function pendingOpts(pending) {
+    return { tenant: pending.tenantId, authKey: pending.authKey };
+  }
+
+  /* -> [{ name: "email"|"sms", target: "masked address" }] */
+  async function twoFactorMethods(pending) {
+    var list = await request("GET", "/twofactor", null, pendingOpts(pending));
+    return (Array.isArray(list) ? list : []).filter(function (m) { return m && m.name; });
+  }
+
+  async function requestOtp(pending, method) {
+    return request("POST", "/twofactor?deliveryMethod=" + encodeURIComponent(method) + "&extendedToken=false", null, pendingOpts(pending));
+  }
+
+  /* Exchanges the one-time code for an access token and starts the Desk session. */
+  async function verifyOtp(pending, code) {
+    var clean = String(code || "").replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9]{4,12}$/.test(clean)) throw new Error("Enter the code from the message.");
+    var tok;
+    try {
+      tok = await request("POST", "/twofactor/validate?token=" + encodeURIComponent(clean), null, pendingOpts(pending));
+    } catch (err) {
+      if (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 404) {
+        var e = new Error("That code is wrong or has expired. Check it, or send a new code.");
+        e.status = err.status;
+        throw e;
+      }
+      throw err;
+    }
+    if (!tok || !tok.token) throw new Error("Fineract did not return a verification token.");
+    return { session: startSession(pending.data, pending.username, pending.tenantId, pending.authKey, tok) };
   }
 
   async function changePassword(pending, newPassword, repeatPassword) {
@@ -254,7 +317,28 @@
     }, { tenant: pending.tenantId, authKey: pending.authKey });
   }
 
+  /* Best effort: tell Fineract to revoke the two-factor token, then clear the session. */
+  function invalidateTfa(sess) {
+    if (!sess || !sess.tfaToken || !sess.base64EncodedAuthenticationKey) return Promise.resolve();
+    var headers = {
+      "Fineract-Platform-TenantId": sess.tenantId || DEFAULT_TENANT,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: "Basic " + sess.base64EncodedAuthenticationKey
+    };
+    headers[TFA_HEADER] = sess.tfaToken;
+    try {
+      return Promise.resolve(fetch(BASE + "/twofactor/invalidate", {
+        method: "POST", headers: headers, body: JSON.stringify({ token: sess.tfaToken }),
+        credentials: "same-origin", keepalive: true
+      })).catch(function () {});
+    } catch (e) {
+      return Promise.resolve();
+    }
+  }
+
   function logout(reason) {
+    invalidateTfa(loadSession());
     goLogin(reason || "");
     if ((location.pathname.split("/").pop() || "") === "login.html") location.reload();
   }
@@ -262,6 +346,7 @@
   /* Idle + absolute timeouts. Call once per page after auth. */
   function startSessionTimers() {
     var warned = false;
+    var tfaWarned = false;
     var lastTouch = 0;
     function activity() {
       var now = Date.now();
@@ -281,6 +366,12 @@
       if (!warned && Date.now() - lastActivity() > IDLE_WARN_MS) {
         warned = true;
         setStatus("You will be signed out in 2 minutes because of inactivity. Move the mouse or press a key to stay signed in.");
+      }
+      var tfaLeft = tfaRemainingMs(s);
+      if (!tfaWarned && tfaLeft < TFA_WARN_MS) {
+        tfaWarned = true;
+        setStatus("Your sign-in verification ends in " + Math.max(1, Math.ceil(tfaLeft / 60000)) +
+          " minutes. Save your work; you will need a new code to continue.");
       }
     }, 20000);
   }
@@ -840,11 +931,181 @@
     }).then(function (v) { return v !== null; });
   }
 
+  /* ---------- member gateway (/mobile/api) ---------- */
+  function staffHeaders() {
+    var sess = loadSession() || {};
+    var h = {};
+    if (sess.base64EncodedAuthenticationKey) h["X-Staff-Authorization"] = "Basic " + sess.base64EncodedAuthenticationKey;
+    if (sess.tfaToken) h[STAFF_TFA_HEADER] = sess.tfaToken;
+    return h;
+  }
+
+  /*
+   * gateway("GET", "/v1/admin/audit?limit=10") -> parsed JSON.
+   * body: plain object (sent as JSON), or Blob/ArrayBuffer/Uint8Array sent raw with opts.contentType.
+   * opts: { raw: true } -> the fetch Response (PDF / xlsx downloads); { headers: {...} } extra headers.
+   */
+  async function gateway(method, path, body, opts) {
+    opts = opts || {};
+    var headers = staffHeaders();
+    headers.Accept = opts.accept || "application/json";
+    Object.keys(opts.headers || {}).forEach(function (k) { headers[k] = opts.headers[k]; });
+    var payload;
+    if (body !== undefined && body !== null) {
+      var isRaw = (typeof Blob !== "undefined" && body instanceof Blob) || body instanceof ArrayBuffer ||
+        (typeof Uint8Array !== "undefined" && body instanceof Uint8Array);
+      if (isRaw) {
+        payload = body;
+        headers["Content-Type"] = opts.contentType || "application/octet-stream";
+      } else {
+        payload = JSON.stringify(body);
+        headers["Content-Type"] = "application/json";
+      }
+    }
+    var res;
+    try {
+      res = await fetch(GATEWAY + path, { method: method, headers: headers, body: payload, credentials: "same-origin" });
+    } catch (netErr) {
+      var err = new Error("Cannot reach the member gateway. Check your connection and try again.");
+      err.cause = netErr;
+      throw err;
+    }
+    if (res.status === 401) {
+      goLogin("expired");
+      var authErr = new Error("Your session has expired. Please sign in again.");
+      authErr.status = 401;
+      throw authErr;
+    }
+    if (opts.raw && res.ok) { touch(); return res; }
+    var text = await res.text();
+    var data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch (e) { data = text; }
+    }
+    if (!res.ok) {
+      var msg = (data && data.message) || (typeof data === "string" && data ? data.slice(0, 200) : "") ||
+        ("The member gateway returned HTTP " + res.status);
+      if (res.status === 403 && !(data && data.message)) msg = "Your role cannot do this.";
+      var apiErr = new Error(msg);
+      apiErr.status = res.status;
+      apiErr.code = data && data.code;
+      apiErr.data = data;
+      throw apiErr;
+    }
+    touch();
+    return data;
+  }
+
+  function fileNameFrom(res, fallback) {
+    var cd = (res && res.headers && res.headers.get && res.headers.get("Content-Disposition")) || "";
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    var name = m ? decodeURIComponent(m[1]) : (fallback || "download");
+    return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120);
+  }
+
+  /* Save a fetch Response (or Blob) as a file. */
+  async function downloadBlob(res, fallbackName) {
+    var blob = (typeof Blob !== "undefined" && res instanceof Blob) ? res : await res.blob();
+    var name = (typeof Blob !== "undefined" && res instanceof Blob) ? (fallbackName || "download") : fileNameFrom(res, fallbackName);
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    return name;
+  }
+
+  function slug(title) {
+    return String(title || "export").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "export";
+  }
+
+  /* One CSV cell: quoted when needed; a leading = + - @ (or tab/CR) gets a ' so spreadsheets never run it as a formula. */
+  function csvCell(v) {
+    if (v === null || v === undefined) return "";
+    var t = typeof v === "number" ? String(v) : String(v);
+    if (typeof v !== "number" && /^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    if (/[",\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
+    return t;
+  }
+
+  function toCsv(columns, rows) {
+    var lines = [(columns || []).map(csvCell).join(",")];
+    (rows || []).forEach(function (r) { lines.push((r || []).map(csvCell).join(",")); });
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function exportCsv(title, columns, rows) {
+    var blob = new Blob(["\ufeff" + toCsv(columns, rows)], { type: "text/csv;charset=utf-8" });
+    return downloadBlob(blob, slug(title) + "-" + todayISO() + ".csv");
+  }
+
+  async function exportXlsx(title, columns, rows) {
+    var res = await gateway("POST", "/v1/admin/exports/xlsx", { title: String(title || "Export"), columns: columns, rows: rows },
+      { raw: true, accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    return downloadBlob(res, slug(title) + "-" + todayISO() + ".xlsx");
+  }
+
+  /*
+   * Some Desk modules call fetch() directly (photos, mobile banking card, alerts hook). When the session
+   * holds a Fineract two-factor token, add it to same-origin requests that need it:
+   *   /fineract-provider/...             -> Fineract-Platform-TFA-Token
+   *   requests with X-Staff-Authorization -> X-Staff-TFA-Token (gateway / alerts forward or check it)
+   * Cross-origin requests and headers the caller already set are left alone.
+   */
+  function withTfaHeaders(input, init) {
+    var sess = loadSession();
+    if (!sess || !sess.tfaToken) return init;
+    var url;
+    try {
+      url = new URL(typeof input === "string" ? input : (input && input.url) || "", location.href);
+    } catch (e) {
+      return init;
+    }
+    if (url.origin !== location.origin || !init || !init.headers) return init;
+    var h = init.headers;
+    var get, set;
+    if (h && typeof h.get === "function" && typeof h.set === "function") {
+      get = function (k) { return h.get(k); };
+      set = function (k, v) { h.set(k, v); };
+    } else {
+      h = Object.assign({}, h || {});
+      var lower = {};
+      Object.keys(h).forEach(function (k) { lower[k.toLowerCase()] = h[k]; });
+      get = function (k) { return lower[k.toLowerCase()]; };
+      set = function (k, v) { h[k] = v; lower[k.toLowerCase()] = v; };
+    }
+    var original = init;
+    var changed = false;
+    if (url.pathname.indexOf("/fineract-provider/") === 0 && !get(TFA_HEADER) && get("Authorization")) { set(TFA_HEADER, sess.tfaToken); changed = true; }
+    if (get("X-Staff-Authorization") && !get(STAFF_TFA_HEADER)) { set(STAFF_TFA_HEADER, sess.tfaToken); changed = true; }
+    return changed ? Object.assign({}, original, { headers: h }) : original;
+  }
+
+  function installTfaFetch(target) {
+    target = target || global;
+    if (!target.fetch || target.fetch.__tfa) return;
+    var original = target.fetch;
+    var wrapped = function (input, init) {
+      return original.call(target, input, withTfaHeaders(input, init));
+    };
+    wrapped.__tfa = true;
+    target.fetch = wrapped;
+  }
+  installTfaFetch(global);
+
   global.FineractAPI = {
     BASE: BASE,
     DEFAULT_TENANT: DEFAULT_TENANT,
     toast: toast,
     login: login,
+    twoFactorMethods: twoFactorMethods,
+    requestOtp: requestOtp,
+    verifyOtp: verifyOtp,
+    tfaRemainingMs: function () { return tfaRemainingMs(); },
     changePassword: changePassword,
     logout: logout,
     startSessionTimers: startSessionTimers,
@@ -885,5 +1146,12 @@
     searchSavings: searchSavings,
     openDialog: openDialog,
     confirmDialog: confirmDialog,
+    gateway: gateway,
+    staffHeaders: staffHeaders,
+    downloadBlob: downloadBlob,
+    exportCsv: exportCsv,
+    exportXlsx: exportXlsx,
+    toCsv: toCsv,
+    csvCell: csvCell,
   };
 })(window);

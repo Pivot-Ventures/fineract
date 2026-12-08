@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Income statement · Phaneroo SACCO</title>
   <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/brand.css" />
   <link rel="stylesheet" href="assets/accounting.css" />
 </head>
 <body data-page="is">
@@ -14,8 +15,8 @@
 
 <aside class="sidebar" id="sidebar" aria-label="Main navigation">
   <div class="sidebar-brand">
-    <div class="brand-mark" aria-hidden="true">P</div>
-    <div class="brand-text"><strong>Phaneroo SACCO</strong><span>Member desk · UGX</span></div>
+    <div class="brand-mark" aria-hidden="true" data-brand-mark>P</div>
+    <div class="brand-text"><strong data-brand="name">Phaneroo SACCO</strong><span data-brand="tagline">Member desk · UGX</span></div>
   </div>
   <nav class="sidebar-nav" aria-label="Sections">
     <div class="nav-group"><div class="nav-group-label">Overview</div>
@@ -68,7 +69,7 @@
       <a class="nav-link" data-nav="roles" href="roles.html" data-perm="READ_ROLE"><span class="nav-icon" aria-hidden="true">🛡</span> Roles &amp; permissions</a>
     </div>
   </nav>
-  <div class="sidebar-foot"><div id="sidebar-tenant">Phaneroo SACCO</div></div>
+  <div class="sidebar-foot"><div id="sidebar-tenant" data-brand="name" data-brand-if-default>Phaneroo SACCO</div></div>
 </aside>
 
   <div class="main">
@@ -108,6 +109,7 @@
   </div>
 </div>
   <script src="assets/api.js"></script>
+  <script src="assets/brand.js"></script>
   <script src="assets/app.js"></script>
   <script src="assets/accounting.js"></script>
 </body>

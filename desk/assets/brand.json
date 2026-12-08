@@ -1,0 +1,23 @@
+{
+  "id": "zera",
+  "name": "Zera Covenant Scheme",
+  "shortName": "Zera",
+  "deskTitle": "Zera Covenant Scheme admin desk",
+  "tagline": "Admin desk · UGX",
+  "logo": "assets/zera-logo.svg",
+  "markImage": "assets/zera-mark.svg",
+  "mark": "Z",
+  "poweredBy": "Powered by Pivot · secured connection",
+  "currency": "UGX",
+  "colors": {
+    "primary": "#1E4D6B",
+    "primaryDark": "#163A52",
+    "primarySoft": "#E8F1F7",
+    "accent": "#C9973A",
+    "accentHover": "#B0822C",
+    "accentSoft": "#FBF3E4",
+    "sidebarBg": "#0F2A3D",
+    "sidebarBgMid": "#163A52",
+    "sidebarText": "#D5E3EE"
+  }
+}

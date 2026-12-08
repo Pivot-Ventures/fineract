@@ -13,8 +13,10 @@
   var esc = api.escapeHtml;
   var DATE = { locale: "en", dateFormat: "yyyy-MM-dd" };
   var INCEPTION = "1970-01-01";
-  var SACCO = "Phaneroo SACCO";
-  var LOGO = "assets/phaneroo-logo.png";
+  /* Print headers follow the Desk brand (assets/brand.js); these are the fallbacks. */
+  function brand() { return (window.DeskBrand && window.DeskBrand.current()) || {}; }
+  function saccoName() { return brand().name || "Phaneroo SACCO"; }
+  function saccoLogo() { return brand().logo || "assets/phaneroo-logo.png"; }
   var TYPE_NAMES = { 1: "Assets", 2: "Liabilities", 3: "Equity", 4: "Income", 5: "Expenses" };
   var TYPE_SINGULAR = { 1: "Asset", 2: "Liability", 3: "Equity", 4: "Income", 5: "Expense" };
 
@@ -161,7 +163,7 @@
   function printHead(title, sub) {
     var el = $("print-head");
     if (!el) return;
-    el.innerHTML = '<img src="' + LOGO + '" alt="" class="print-logo" /><div><div class="print-sacco">' + esc(SACCO) + "</div>" +
+    el.innerHTML = '<img src="' + esc(saccoLogo()) + '" alt="" class="print-logo" /><div><div class="print-sacco">' + esc(saccoName()) + "</div>" +
       '<div class="print-title">' + esc(title) + "</div>" + (sub ? '<div class="print-sub">' + esc(sub) + "</div>" : "") +
       '<div class="print-sub">Printed ' + esc(api.todayISO()) + " by " + esc(sess.username || "") + "</div></div>";
   }
@@ -418,7 +420,7 @@
       ["Posted by", (f.createdByUserName || "—") + (f.createdDate ? " · " + api.formatDate(f.createdDate) : "")],
       ["Status", f.reversed ? "REVERSED" : "Posted"]
     ];
-    return "<div class=\"voucher\" id=\"voucher\"><div class=\"voucher-head\"><img src=\"" + LOGO + "\" alt=\"\" class=\"voucher-logo\" /><div><div class=\"voucher-sacco\">" + esc(SACCO) +
+    return "<div class=\"voucher\" id=\"voucher\"><div class=\"voucher-head\"><img src=\"" + esc(saccoLogo()) + "\" alt=\"\" class=\"voucher-logo\" /><div><div class=\"voucher-sacco\">" + esc(saccoName()) +
       "</div><div class=\"voucher-title\">Journal voucher</div></div>" + (f.reversed ? "<span class=\"status overdue\">Reversed</span>" : "") + "</div>" +
       "<dl class=\"voucher-meta\">" + meta.map(function (m) { return "<div><dt>" + esc(m[0]) + "</dt><dd>" + esc(m[1] === undefined || m[1] === null ? "—" : m[1]) + "</dd></div>"; }).join("") + "</dl>" +
       "<p class=\"voucher-narr\"><strong>Narration:</strong> " + esc(f.comments || "—") + "</p>" +

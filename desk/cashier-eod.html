@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Cashier EOD / settlement · Phaneroo SACCO</title>
   <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/brand.css" />
   <link rel="stylesheet" href="assets/frontoffice.css" />
 </head>
 <body data-page="cashier-eod">
@@ -14,8 +15,8 @@
 
 <aside class="sidebar" id="sidebar" aria-label="Main navigation">
   <div class="sidebar-brand">
-    <div class="brand-mark" aria-hidden="true">P</div>
-    <div class="brand-text"><strong>Phaneroo SACCO</strong><span>Member desk · UGX</span></div>
+    <div class="brand-mark" aria-hidden="true" data-brand-mark>P</div>
+    <div class="brand-text"><strong data-brand="name">Phaneroo SACCO</strong><span data-brand="tagline">Member desk · UGX</span></div>
   </div>
   <nav class="sidebar-nav" aria-label="Sections">
     <div class="nav-group"><div class="nav-group-label">Overview</div>
@@ -68,7 +69,7 @@
       <a class="nav-link" data-nav="roles" href="roles.html" data-perm="READ_ROLE"><span class="nav-icon" aria-hidden="true">🛡</span> Roles &amp; permissions</a>
     </div>
   </nav>
-  <div class="sidebar-foot"><div id="sidebar-tenant">Phaneroo SACCO</div></div>
+  <div class="sidebar-foot"><div id="sidebar-tenant" data-brand="name" data-brand-if-default>Phaneroo SACCO</div></div>
 </aside>
 
   <div class="main">
@@ -91,7 +92,7 @@
         <div><h1>Cashier EOD / settlement</h1><p class="page-sub" id="page-sub">Loading cashier…</p></div>
         <div class="btn-group no-print"><button type="button" class="btn btn-ghost" data-print>Print EOD sheet</button></div>
       </div>
-      <div class="print-only"><p class="strong">Phaneroo SACCO · Cashier end-of-day sheet</p><p class="text-muted" id="eod-print-meta"></p></div>
+      <div class="print-only"><p class="strong"><span data-brand="name">Phaneroo SACCO</span> · Cashier end-of-day sheet</p><p class="text-muted" id="eod-print-meta"></p></div>
       <div id="eod-notice" class="fo-notice" role="status" hidden></div>
       <div class="filters no-print mb-16"><label for="eod-drawer">Drawer</label> <select id="eod-drawer"><option value="">Loading…</option></select></div>
 
@@ -141,6 +142,7 @@
   </div>
 </div>
   <script src="assets/api.js"></script>
+  <script src="assets/brand.js"></script>
   <script src="assets/app.js"></script>
   <script src="assets/pages.js"></script>
   <script src="assets/actions.js"></script>
