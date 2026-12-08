@@ -9,6 +9,14 @@ savings are savings accounts, and every collection is a double-entry journal in 
 module only reads them, raises the subscription charge on each renewal date, sends reminders, and
 keeps a nightly per-member snapshot so staff lists do not hit Fineract once per member.
 
+Member:  GET /v1/obligations, GET /v1/shares, GET /v1/savings/summary
+Staff:   GET|PUT /v1/admin/scheme-config (PUT: ALL_FUNCTIONS; {update, baseVersion?, reason?, dryRun?,
+         syncFineract?}), GET /v1/admin/scheme-config/history, GET /v1/admin/obligations[/{clientId}],
+         POST /v1/admin/obligations/refresh, POST /v1/admin/obligations/run (ALL_FUNCTIONS),
+         GET /v1/admin/contributions?month=, GET /v1/admin/share-register,
+         GET /v1/admin/finance/summary?from=&to=, GET /v1/admin/reports/{name}.pdf
+Job:     obligations_daily (once a local day at/after reminders.runAtHour, GATEWAY_JOBS=true)
+
 Dates are local to the tenant (TENANT_TZ, Africa/Kampala). A renewal period starts on the
 joining (Fineract activation) date plus a whole number of `fees.renewalMonths`; a day that does not
 exist in the target month (31st, 29 Feb) is clamped to the month's last day.
@@ -621,7 +629,12 @@ async def daily_job(at: datetime | None = None):
     with _db() as c:
         if not c.execute("INSERT OR IGNORE INTO obligations_runs (run_date, started_at) VALUES (?,?)", (day, now())).rowcount:
             return None
-    stats = await run_pass(at.date())
+    try:
+        stats = await run_pass(at.date())
+    except Exception:
+        with _db() as c:   # e.g. Fineract down while listing members: let the next tick retry today
+            c.execute("DELETE FROM obligations_runs WHERE run_date=? AND finished_at IS NULL", (day,))
+        raise
     with _db() as c:
         c.execute("UPDATE obligations_runs SET finished_at=?, members=?, raised=?, reminders=?, errors=? WHERE run_date=?",
                   (now(), stats["members"], stats["raised"], stats["reminders"], stats["errors"], day))

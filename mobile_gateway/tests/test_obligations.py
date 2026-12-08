@@ -298,6 +298,19 @@ def test_tenant_timezone_decides_the_day(env):
     assert len(core.posted_charges) == 1
 
 
+def test_daily_job_retries_when_fineract_is_down(env):
+    _, core, _ = env
+    down = Fineract("http://core", "default", "svc", "x",
+                    transport=httpx.MockTransport(lambda r: httpx.Response(503, json={})))
+    good = main._state["fineract"]
+    main._state["fineract"] = down
+    at = datetime(2026, 12, 8, 6, 0, tzinfo=timezone.utc)
+    with pytest.raises(Exception):
+        run(ob.daily_job(at))
+    main._state["fineract"] = good
+    assert run(ob.daily_job(at))["members"] == 3       # same day, retried on the next tick
+
+
 # ---------------------------------------------------------------- member endpoints
 
 def test_member_obligations(env):
