@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../brand/brand.dart';
+import '../features/feature_entry.dart';
+import '../features/profile/profile_screens.dart';
+import '../features/registry.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -9,13 +13,34 @@ class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key, required this.onNavigate});
   final void Function(String route) onNavigate;
 
-  static const _appVersion = '1.1.0';
+  static const _appVersion = '1.2.0';
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final s = state.session;
+    final brand = Brand.current;
     final firstName = (s?.clientName ?? 'Member').split(' ').first;
+
+    Widget section(String title, FeatureSection sec) {
+      final entries = entriesIn(sec);
+      if (entries.isEmpty) return const SizedBox.shrink();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: 18),
+        _SectionLab(title),
+        for (final e in entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _HelpTile(
+              icon: e.icon,
+              color: PivoColors.accent,
+              title: e.title,
+              subtitle: e.subtitle,
+              onTap: () => e.open(context),
+            ),
+          ),
+      ]);
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
@@ -24,7 +49,7 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 8),
         if (s != null)
           Material(
-            color: const Color(0xFFEEF1F6),
+            color: PivoColors.accent50,
             borderRadius: BorderRadius.circular(16),
             child: InkWell(
               onTap: () => onNavigate('profile'),
@@ -53,70 +78,51 @@ class MoreScreen extends StatelessWidget {
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        const _SectionLab('Account'),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.35,
-          children: [
-            _GridTile(
-              icon: Icons.person_rounded,
-              color: PivoColors.accent,
-              title: 'Profile',
-              subtitle: 'Personal details',
-              onTap: () => onNavigate('profile'),
-            ),
-            _GridTile(
-              icon: Icons.receipt_long_rounded,
-              color: PivoColors.accent,
-              title: 'Statements',
-              subtitle: 'Download history',
-              onTap: () => onNavigate('statement'),
-            ),
-            _GridTile(
-              icon: Icons.verified_user_rounded,
-              color: PivoColors.navMore,
-              title: 'PIN & security',
-              subtitle: 'Keep your account safe',
-              onTap: () => showSecuritySheet(context),
-            ),
-            _GridTile(
-              icon: Icons.notifications_active_rounded,
-              color: PivoColors.navMore,
-              title: 'Notifications',
-              subtitle: 'Alerts and reminders',
-              onTap: () => showToast(context, 'Notification preferences coming soon.', warn: true),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        const _SectionLab('Help & information'),
-        _HelpTile(
-          icon: Icons.help_outline_rounded,
-          color: PivoColors.navMore,
-          title: 'Support',
-          subtitle: 'Get help from Pivosacc',
-          onTap: () => showToast(context, 'Call or visit your branch. Staff will never ask for your PIN.'),
-        ),
-        const SizedBox(height: 8),
+        if (brand.showTransfers) ...[
+          const SizedBox(height: 18),
+          const _SectionLab('Banking'),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.35,
+            children: [
+              _GridTile(
+                icon: Icons.receipt_long_rounded,
+                color: PivoColors.accent,
+                title: 'Transactions',
+                subtitle: 'Account history',
+                onTap: () => onNavigate('statement'),
+              ),
+              _GridTile(
+                icon: Icons.account_balance_wallet_rounded,
+                color: PivoColors.navMore,
+                title: 'Withdraw',
+                subtitle: 'Cash out',
+                onTap: () => onNavigate('withdraw'),
+              ),
+            ],
+          ),
+        ],
+        section('Money', FeatureSection.money),
+        section('Family & groups', FeatureSection.groups),
+        section('Account', FeatureSection.account),
+        section('Help & information', FeatureSection.help),
         _HelpTile(
           icon: Icons.info_outline_rounded,
           color: PivoColors.navMore,
-          title: 'About Pivosacc',
+          title: 'About ${brand.shortName}',
           subtitle: 'Version and legal',
           onTap: () {
             showDialog(
               context: context,
               builder: (ctx) => AlertDialog(
-                title: const Text('About Pivosacc'),
+                title: Text('About ${brand.shortName}'),
                 content: Text(
-                  'Pivosacc member banking\nVersion $_appVersion\n\n'
-                  'Mobile banking for Pivot SACCO members.\n'
-                  '© Pivot Ventures',
+                  '${brand.name}\nVersion $_appVersion\n\n'
+                  'Member services for ${brand.orgName}.',
                 ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
@@ -129,8 +135,8 @@ class MoreScreen extends StatelessWidget {
         _HelpTile(
           icon: Icons.logout_rounded,
           color: PivoColors.withdraw,
-          title: 'Logout',
-          subtitle: 'Sign out of this device',
+          title: 'Sign out',
+          subtitle: 'Lock the app on this device',
           onTap: () async {
             final go = await showDialog<bool>(
               context: context,
@@ -142,7 +148,7 @@ class MoreScreen extends StatelessWidget {
                   FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: PivoColors.withdraw),
                     onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('Logout'),
+                    child: const Text('Sign out'),
                   ),
                 ],
               ),
@@ -325,8 +331,8 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  title: const Text('Registered phone'),
-                  trailing: Text(s.device.isEmpty ? 'This phone' : s.device,
+                  title: const Text('Registered device'),
+                  trailing: Text(s.device.isEmpty ? 'This device' : s.device,
                       style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
               ],
@@ -334,8 +340,11 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        const Text('To change your name, phone number or other details, visit your branch.',
-            style: TextStyle(color: PivoColors.muted, fontSize: 12)),
+        FilledButton.tonalIcon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileDetailsScreen())),
+          icon: const Icon(Icons.edit_note_rounded),
+          label: const Text('My details & change requests'),
+        ),
         const SizedBox(height: 8),
         TextButton(onPressed: onBack, child: const Text('← Back to More')),
       ],
@@ -363,26 +372,26 @@ Future<void> showSecuritySheet(BuildContext context) {
                 style: TextStyle(color: PivoColors.muted, fontSize: 12)),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.password_rounded, color: PivoColors.accent),
+              leading: Icon(Icons.password_rounded, color: PivoColors.accent),
               title: const Text('Change PIN', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
                 Navigator.pop(ctx);
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _ChangePinScreen()));
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangePinScreen()));
               },
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.phonelink_erase_rounded, color: PivoColors.withdraw),
-              title: const Text('Unlink this phone', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Lost or changing phones? You will need a new activation code from your branch.'),
+              title: const Text('Unlink this device', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('Lost or changing phones? You will need a new activation code from ${Brand.current.branchWord}.'),
               onTap: () async {
                 Navigator.pop(ctx);
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (d) => AlertDialog(
-                    title: const Text('Unlink this phone?'),
-                    content: const Text('Mobile banking will stop working on this phone until you activate it '
-                        'again with a code from your branch.'),
+                    title: const Text('Unlink this device?'),
+                    content: const Text('The app will stop working on this device until you activate it '
+                        'again with a new activation code.'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                       FilledButton(
@@ -411,13 +420,13 @@ Future<void> showSecuritySheet(BuildContext context) {
 
 enum _PinStep { current, fresh, confirm }
 
-class _ChangePinScreen extends StatefulWidget {
-  const _ChangePinScreen();
+class ChangePinScreen extends StatefulWidget {
+  const ChangePinScreen({super.key});
   @override
-  State<_ChangePinScreen> createState() => _ChangePinScreenState();
+  State<ChangePinScreen> createState() => _ChangePinScreenState();
 }
 
-class _ChangePinScreenState extends State<_ChangePinScreen> {
+class _ChangePinScreenState extends State<ChangePinScreen> {
   _PinStep _step = _PinStep.current;
   String _current = '';
   String _fresh = '';
@@ -449,7 +458,7 @@ class _ChangePinScreenState extends State<_ChangePinScreen> {
         final state = context.read<AppState>();
         setState(() => _busy = true);
         try {
-          await state.api.changePin(_current, _fresh);
+          await state.changePin(_current, _fresh);
           if (!mounted) return;
           showToast(context, 'PIN changed');
           Navigator.pop(context);

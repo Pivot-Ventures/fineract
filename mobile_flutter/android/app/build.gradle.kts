@@ -1,8 +1,23 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// White-label brand from `--dart-define=BRAND=zera|pivot` (Flutter passes dart-defines to Gradle
+// base64-encoded in the "dart-defines" property). Default: pivot, the existing Pivosacc app.
+val dartDefines: Map<String, String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.mapNotNull {
+            val kv = String(Base64.getDecoder().decode(it)).split("=", limit = 2)
+            if (kv.size == 2) kv[0] to kv[1] else null
+        }?.toMap() ?: emptyMap()
+val brand = (dartDefines["BRAND"] ?: "pivot").lowercase()
+val brandAppId = if (brand == "zera") "ug.zera.member" else "tech.pivotventures.pivosacc"
+val brandLabel = if (brand == "zera") "Zera" else "Pivosacc"
 
 android {
     namespace = "tech.pivotventures.pivosacc"
@@ -15,8 +30,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "tech.pivotventures.pivosacc"
+        // Placeholder Zera id until the Scheme confirms its Play Store package name.
+        applicationId = brandAppId
+        manifestPlaceholders["appLabel"] = brandLabel
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -46,4 +62,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // AppCompat launch theme: local_auth's biometric prompt crashes on Android 8 and below without it.
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }

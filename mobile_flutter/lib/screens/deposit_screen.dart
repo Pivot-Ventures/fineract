@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../api/gateway_api.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
+import '../brand/brand.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'channel_screens.dart';
@@ -288,7 +289,7 @@ class _DepositScreenState extends State<DepositScreen> {
         const SizedBox(height: 12),
         Text(
           'You will get a $_label prompt on ${_phone.text.trim()}. Enter your $_label PIN there to approve. '
-          'Never share that PIN — Pivot SACCO will never ask for it.',
+          'Never share that PIN — ${Brand.current.orgName} will never ask for it.',
           style: const TextStyle(color: PivoColors.muted, fontSize: 12.5, height: 1.4),
         ),
         const SizedBox(height: 18),

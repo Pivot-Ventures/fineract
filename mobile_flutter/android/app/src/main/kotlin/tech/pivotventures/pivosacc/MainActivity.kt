@@ -3,9 +3,10 @@ package tech.pivotventures.pivosacc
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity: required by local_auth for the biometric prompt.
+class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Release builds hide balances from screenshots, screen recording and the recent-apps preview.

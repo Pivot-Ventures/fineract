@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../brand/brand.dart';
+import '../features/content/content_screens.dart';
+import '../features/dashboard/dashboard_screens.dart';
+import '../features/dashboard/member_dashboard.dart';
+import '../features/feature_entry.dart';
+import '../features/notifications/push_service.dart';
+import '../features/payments/payments_hub_screen.dart';
+import '../features/registry.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -13,6 +21,36 @@ import 'more_screen.dart';
 import 'statement_screen.dart';
 import 'transfer_screen.dart';
 
+/// One bottom-bar tab.
+class ShellTab {
+  const ShellTab(this.route, this.spec);
+  final String route;
+  final NavSpec spec;
+}
+
+/// Tabs per brand. Pivosacc keeps its banking layout (Deposit FAB); Zera centres on the
+/// Scheme dashboard with a Pay FAB (fees, shares, savings).
+List<ShellTab> leftTabs(Brand b) => b.id == 'zera'
+    ? [
+        ShellTab('home', NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted)),
+        const ShellTab('savings', NavSpec('Savings', Icons.savings_outlined, Icons.savings_rounded, PivoColors.navTransfer, PivoColors.navTransferMuted)),
+      ]
+    : [
+        ShellTab('home', NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted)),
+        const ShellTab('transfer', NavSpec('Transfer', Icons.swap_horiz_rounded, Icons.swap_horiz_rounded, PivoColors.navTransfer, PivoColors.navTransferMuted)),
+      ];
+
+List<ShellTab> rightTabs(Brand b) => b.id == 'zera'
+    ? const [
+        ShellTab('inbox', NavSpec('Inbox', Icons.notifications_outlined, Icons.notifications_rounded, PivoColors.navBills, PivoColors.navBillsMuted)),
+        ShellTab('more', NavSpec('More', Icons.grid_view_outlined, Icons.grid_view_rounded, PivoColors.navMore, PivoColors.navMoreMuted)),
+      ]
+    : const [
+        ShellTab('bills', NavSpec('Bills', Icons.receipt_long_outlined, Icons.receipt_long_rounded, PivoColors.navBills, PivoColors.navBillsMuted)),
+        ShellTab('loans', NavSpec('Loans', Icons.percent_rounded, Icons.percent_rounded, PivoColors.navLoans, PivoColors.navLoansMuted)),
+        ShellTab('more', NavSpec('More', Icons.grid_view_outlined, Icons.grid_view_rounded, PivoColors.navMore, PivoColors.navMoreMuted)),
+      ];
+
 class ShellScreen extends StatefulWidget {
   const ShellScreen({super.key});
   @override
@@ -23,8 +61,30 @@ class _ShellScreenState extends State<ShellScreen> {
   String _route = 'home';
   int _tab = 0;
 
-  /// Root tabs: Home | Transfer | Bills | Loans | More  (Deposit = center FAB)
-  static const _tabs = ['home', 'transfer', 'bills', 'loans', 'more'];
+  Brand get _brand => Brand.current;
+  bool get _zera => _brand.id == 'zera';
+  List<String> get _tabs => [...leftTabs(_brand), ...rightTabs(_brand)].map((t) => t.route).toList();
+
+  /// The centre button: Deposit (Pivosacc) or Pay (Zera).
+  String get _fabRoute => _zera ? 'pay' : 'deposit';
+
+  @override
+  void initState() {
+    super.initState();
+    pushInbox.addListener(_onPush);
+    WidgetsBinding.instance.addPostFrameCallback((_) => PushService.registerAfterSignIn(context.read<AppState>().api));
+  }
+
+  @override
+  void dispose() {
+    pushInbox.removeListener(_onPush);
+    super.dispose();
+  }
+
+  void _onPush() {
+    final m = pushInbox.value;
+    if (m != null && mounted) showToast(context, m.title.isEmpty ? m.body : '${m.title}: ${m.body}');
+  }
 
   void _navigate(String route) {
     HapticFeedback.selectionClick();
@@ -33,7 +93,7 @@ class _ShellScreenState extends State<ShellScreen> {
       if (_tabs.contains(route)) {
         _tab = _tabs.indexOf(route);
       } else if (route == 'withdraw' || route == 'statement' || route == 'profile') {
-        _tab = 4;
+        _tab = _tabs.indexOf('more');
       }
     });
   }
@@ -48,6 +108,12 @@ class _ShellScreenState extends State<ShellScreen> {
         return MoreScreen(onNavigate: _navigate);
       case 'deposit':
         return const DepositScreen();
+      case 'pay':
+        return const PaymentsHubScreen();
+      case 'savings':
+        return const SavingsScreen(embedded: true);
+      case 'inbox':
+        return const AnnouncementsScreen(embedded: true);
       case 'withdraw':
         return const WithdrawScreen();
       case 'statement':
@@ -58,7 +124,9 @@ class _ShellScreenState extends State<ShellScreen> {
         return ProfileScreen(onBack: () => _navigate('more'));
       case 'home':
       default:
-        return HomeScreen(onNavigate: _navigate);
+        return _zera
+            ? MemberDashboard(shortcuts: entriesIn(FeatureSection.dashboard))
+            : HomeScreen(onNavigate: _navigate);
     }
   }
 
@@ -70,6 +138,12 @@ class _ShellScreenState extends State<ShellScreen> {
         return 'Pay bills';
       case 'deposit':
         return 'Add money';
+      case 'pay':
+        return 'Pay';
+      case 'savings':
+        return 'Savings';
+      case 'inbox':
+        return 'Inbox';
       case 'withdraw':
         return 'Withdraw';
       case 'statement':
@@ -81,7 +155,7 @@ class _ShellScreenState extends State<ShellScreen> {
       case 'more':
         return 'More';
       default:
-        return 'Pivosacc';
+        return _brand.shortName;
     }
   }
 
@@ -91,8 +165,9 @@ class _ShellScreenState extends State<ShellScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final initials = state.session?.initials ?? '?';
-    final showBack = !_isRootTab;
-    final depositActive = _route == 'deposit';
+    final showBack = !_isRootTab && _route != _fabRoute;
+    final fabActive = _route == _fabRoute;
+    final left = leftTabs(_brand), right = rightTabs(_brand);
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     // Android back: sub-screens return to their tab, other tabs return to Home, Home exits.
@@ -100,7 +175,7 @@ class _ShellScreenState extends State<ShellScreen> {
       canPop: _route == 'home',
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _navigate(_isRootTab ? 'home' : _tabs[_tab.clamp(0, _tabs.length - 1)]);
+        _navigate(_isRootTab || fabActive ? 'home' : _tabs[_tab.clamp(0, _tabs.length - 1)]);
       },
       child: Scaffold(
         extendBody: true,
@@ -127,14 +202,24 @@ class _ShellScreenState extends State<ShellScreen> {
             ),
           ],
         ),
-        body: _body(),
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: _body()),
+        ),
         // Hidden while typing so it never sits on top of the keyboard.
         floatingActionButton: keyboardOpen
             ? null
-            : _DepositFab(selected: depositActive, onTap: () => _navigate('deposit')),
+            : _DepositFab(
+                selected: fabActive,
+                label: _zera ? 'Pay' : 'Deposit',
+                icon: _zera ? Icons.payments_rounded : Icons.add_rounded,
+                onTap: () => _navigate(_fabRoute),
+              ),
         floatingActionButtonLocation: const _LowerCenterDockedFabLocation(),
         bottomNavigationBar: _CenterNotchDock(
-          selectedIndex: depositActive ? -1 : _tab,
+          left: [for (final t in left) t.spec],
+          right: [for (final t in right) t.spec],
+          selectedIndex: fabActive ? -1 : _tab,
           onSelect: (i) {
             HapticFeedback.selectionClick();
             setState(() {
@@ -151,31 +236,11 @@ class _ShellScreenState extends State<ShellScreen> {
 /// Option B — full-width notched bar.
 /// Equal Expanded panes L/R keep the FAB notch screen-centered.
 class _CenterNotchDock extends StatelessWidget {
-  const _CenterNotchDock({required this.selectedIndex, required this.onSelect});
+  const _CenterNotchDock({required this.left, required this.right, required this.selectedIndex, required this.onSelect});
+  final List<NavSpec> left;
+  final List<NavSpec> right;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
-
-  static const _left = [
-    _NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted),
-    _NavSpec(
-      'Transfer',
-      Icons.swap_horiz_rounded,
-      Icons.swap_horiz_rounded,
-      PivoColors.navTransfer,
-      PivoColors.navTransferMuted,
-    ),
-  ];
-  static const _right = [
-    _NavSpec(
-      'Bills',
-      Icons.receipt_long_outlined,
-      Icons.receipt_long_rounded,
-      PivoColors.navBills,
-      PivoColors.navBillsMuted,
-    ),
-    _NavSpec('Loans', Icons.percent_rounded, Icons.percent_rounded, PivoColors.navLoans, PivoColors.navLoansMuted),
-    _NavSpec('More', Icons.grid_view_outlined, Icons.grid_view_rounded, PivoColors.navMore, PivoColors.navMoreMuted),
-  ];
 
   static const double _notchGap = 72;
   static const double _barContentH = 52;
@@ -206,9 +271,9 @@ class _CenterNotchDock extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    for (var i = 0; i < _left.length; i++)
+                    for (var i = 0; i < left.length; i++)
                       Expanded(
-                        child: _DockTab(spec: _left[i], selected: selectedIndex == i, onTap: () => onSelect(i)),
+                        child: _DockTab(spec: left[i], selected: selectedIndex == i, onTap: () => onSelect(i)),
                       ),
                   ],
                 ),
@@ -218,12 +283,12 @@ class _CenterNotchDock extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    for (var i = 0; i < _right.length; i++)
+                    for (var i = 0; i < right.length; i++)
                       Expanded(
                         child: _DockTab(
-                          spec: _right[i],
-                          selected: selectedIndex == (i + 2),
-                          onTap: () => onSelect(i + 2),
+                          spec: right[i],
+                          selected: selectedIndex == (i + left.length),
+                          onTap: () => onSelect(i + left.length),
                         ),
                       ),
                   ],
@@ -237,8 +302,8 @@ class _CenterNotchDock extends StatelessWidget {
   }
 }
 
-class _NavSpec {
-  const _NavSpec(this.label, this.outlined, this.filled, this.color, this.muted);
+class NavSpec {
+  const NavSpec(this.label, this.outlined, this.filled, this.color, this.muted);
   final String label;
   final IconData outlined;
   final IconData filled;
@@ -249,7 +314,7 @@ class _NavSpec {
 /// Fixed icon + label slots so every tab shares the same baselines.
 class _DockTab extends StatelessWidget {
   const _DockTab({required this.spec, required this.selected, required this.onTap});
-  final _NavSpec spec;
+  final NavSpec spec;
   final bool selected;
   final VoidCallback onTap;
 
@@ -330,9 +395,11 @@ class _LowerCenterDockedFabLocation extends FloatingActionButtonLocation {
 }
 
 class _DepositFab extends StatelessWidget {
-  const _DepositFab({required this.onTap, required this.selected});
+  const _DepositFab({required this.onTap, required this.selected, this.label = 'Deposit', this.icon = Icons.add_rounded});
   final VoidCallback onTap;
   final bool selected;
+  final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -349,11 +416,11 @@ class _DepositFab extends StatelessWidget {
         backgroundColor: selected ? PivoColors.good : PivoColors.deposit,
         foregroundColor: Colors.white,
         shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 3)),
-        child: const Column(
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add_rounded, size: 20),
-            Text('Deposit', style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.w800, height: 1)),
+            Icon(icon, size: 20),
+            Text(label, style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w800, height: 1)),
           ],
         ),
       ),

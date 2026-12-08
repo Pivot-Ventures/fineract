@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../api/gateway_api.dart';
+import '../brand/brand.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pin_pad.dart';
+import '../widgets/ui.dart';
 
 /// PIN unlock for a phone that is already registered.
 class LoginScreen extends StatefulWidget {
@@ -18,14 +20,64 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   String? _error;
 
-  Future<void> _unlock(String pin) async {
+  @override
+  void initState() {
+    super.initState();
+    // Offer the biometric prompt straight away when it is set up (not after an auto-lock message).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final s = context.read<AppState>();
+      if (s.biometricEnabled && s.lockReason == null) _biometric();
+    });
+  }
+
+  Future<void> _biometric() async {
     final state = context.read<AppState>();
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      await state.unlockWithBiometrics();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// After the first PIN sign-in on a device with biometrics, offer to turn them on.
+  static Future<void> offerBiometrics(BuildContext context, AppState state, String pin) async {
+    if (!await state.shouldOfferBiometrics() || !context.mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign in with biometrics?'),
+        content: const Text('Use your fingerprint or face to sign in on this phone. You will still need your PIN '
+            'to approve payments.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
+        ],
+      ),
+    );
+    if (yes == true) {
+      await state.enableBiometrics(pin);
+    } else if (yes == false) {
+      await state.declineBiometrics();
+    }
+  }
+
+  Future<void> _unlock(String pin) async {
+    final state = context.read<AppState>();
+    final nav = Navigator.of(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
       await state.unlock(pin);
+      final ctx = nav.context;
+      if (ctx.mounted) await offerBiometrics(ctx, state, pin);
     } on ApiException catch (e) {
       HapticFeedback.heavyImpact();
       if (e.code == 'device_not_registered' || e.code == 'not_registered') {
@@ -44,9 +96,9 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Forgot your PIN?'),
-        content: const Text(
-          'For your security, PINs can only be reset at a Pivot SACCO branch. Bring your national ID; '
-          'staff will give you a new activation code to set a new PIN on this phone.',
+        content: Text(
+          'For your security, PINs can only be reset at ${Brand.current.branchWord}. Bring your ID; '
+          'staff will give you a new activation code to set a new PIN on this device.',
         ),
         actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
       ),
@@ -58,8 +110,8 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Use a different account?'),
-        content: const Text('This removes the saved member number from this phone. '
-            'You will need an activation code from your branch to sign in again.'),
+        content: Text('This removes the saved membership from this device. '
+            'You will need an activation code from ${Brand.current.branchWord} to sign in again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
@@ -86,7 +138,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text('Welcome $name',
                     style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                Text('Member ${state.memberNo ?? ''} · Enter your PIN',
+                Text(
+                    state.memberNo != null
+                        ? 'Member ${state.memberNo} · Enter your PIN'
+                        : 'Application ${state.applicationId ?? ''} · Enter your PIN',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.7))),
                 if (state.lockReason != null && _error == null) ...[
                   const SizedBox(height: 10),
@@ -96,18 +151,25 @@ class _LoginScreenState extends State<LoginScreen> {
                 ],
                 const SizedBox(height: 24),
                 PinPad(onComplete: _unlock, dark: true, busy: _busy, error: _error),
+                if (state.biometricEnabled)
+                  TextButton.icon(
+                    key: const Key('biometric-unlock'),
+                    onPressed: _busy ? null : _biometric,
+                    icon: Icon(Icons.fingerprint_rounded, color: PivoColors.onDarkLink),
+                    label: Text('Use biometrics', style: TextStyle(color: PivoColors.onDarkLink)),
+                  ),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     TextButton(
                       onPressed: _forgotPin,
-                      child: const Text('Forgot PIN?', style: TextStyle(color: Color(0xFF8FA8E8))),
+                      child: Text('Forgot PIN?', style: TextStyle(color: PivoColors.onDarkLink)),
                     ),
                     const Text('·', style: TextStyle(color: Colors.white38)),
                     TextButton(
                       onPressed: _notYou,
-                      child: const Text('Not you?', style: TextStyle(color: Color(0xFF8FA8E8))),
+                      child: Text('Not you?', style: TextStyle(color: PivoColors.onDarkLink)),
                     ),
                   ],
                 ),
@@ -122,7 +184,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
 /// First-time setup: member number + activation code from the branch, then a new PIN (twice).
 class ActivationScreen extends StatefulWidget {
-  const ActivationScreen({super.key});
+  const ActivationScreen({super.key, this.standalone = false});
+
+  /// Pushed from the welcome screen (shows a back button; closes itself after activation).
+  final bool standalone;
   @override
   State<ActivationScreen> createState() => _ActivationScreenState();
 }
@@ -178,12 +243,14 @@ class _ActivationScreenState extends State<ActivationScreen> {
       _busy = true;
       _error = null;
     });
+    final nav = Navigator.of(context);
     try {
       await context.read<AppState>().activate(
             memberNo: _member.text.trim(),
             code: _code.text.replaceAll(RegExp(r'\D'), ''),
             pin: pin,
           );
+      if (widget.standalone) nav.popUntil((r) => r.isFirst);
     } on ApiException catch (e) {
       HapticFeedback.heavyImpact();
       if (!mounted) return;
@@ -219,13 +286,21 @@ class _ActivationScreenState extends State<ActivationScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.standalone)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+            ),
+          ),
         const _Brand(),
         const SizedBox(height: 10),
-        const Text('Set up mobile banking',
+        const Text('Set up this device',
             style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Text(
-          'Check balances, send money to members and repay loans from your phone.',
+          Brand.current.tagline,
           style: TextStyle(color: Colors.white.withValues(alpha: 0.7), height: 1.4),
         ),
         const SizedBox(height: 24),
@@ -276,7 +351,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
         ),
         const SizedBox(height: 16),
         Text(
-          'No activation code? Visit any Pivot SACCO branch with your national ID. '
+          'No activation code? Visit ${Brand.current.branchWord} with your ID. '
           'Staff will never ask for your PIN.',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12, height: 1.4),
@@ -315,8 +390,12 @@ class _Brand extends StatelessWidget {
   const _Brand();
   @override
   Widget build(BuildContext context) {
-    return const Text('PIVOSACC',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Color(0xFF8FA8E8), fontWeight: FontWeight.w800, letterSpacing: 2, fontSize: 13));
+    return Column(children: [
+      const BrandLogo(size: 56),
+      const SizedBox(height: 10),
+      Text(Brand.current.wordmark,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: PivoColors.onDarkLink, fontWeight: FontWeight.w800, letterSpacing: 2, fontSize: 13)),
+    ]);
   }
 }

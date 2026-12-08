@@ -103,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       child: Text(
                         '${savings.length} savings',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: PivoColors.accent,
                           fontWeight: FontWeight.w700,
                           fontSize: 10,
@@ -409,7 +409,7 @@ class _Act extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             label,
-            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: PivoColors.accent900),
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: PivoColors.accent900),
           ),
         ],
       ),

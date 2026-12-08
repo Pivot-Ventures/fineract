@@ -247,13 +247,13 @@ class _TransferScreenState extends State<TransferScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(
                     backgroundColor: PivoColors.accent.withValues(alpha: 0.12),
-                    child: const Icon(Icons.savings_outlined, color: PivoColors.accent, size: 20),
+                    child: Icon(Icons.savings_outlined, color: PivoColors.accent, size: 20),
                   ),
                   title: Text(s.productName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                   subtitle: Text('${s.accountNo} · ${fmtMoney(s.available, s.currency)}',
                       style: const TextStyle(fontSize: 11.5, color: PivoColors.muted)),
                   trailing: selectedId == s.id
-                      ? const Icon(Icons.check_circle_rounded, color: PivoColors.accent)
+                      ? Icon(Icons.check_circle_rounded, color: PivoColors.accent)
                       : null,
                   onTap: () => Navigator.pop(ctx, s.id),
                 ),
@@ -683,7 +683,7 @@ class _ConfirmView extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 fmtMoney(amount),
-                style: const TextStyle(
+                style: TextStyle(
                   color: PivoColors.accent,
                   fontWeight: FontWeight.w800,
                   fontSize: 26,
