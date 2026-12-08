@@ -1,5 +1,5 @@
 {
-  "description": "Fineract datatables for the Zera Covenant Scheme (docs/zera/PLATFORM.md). Applied by apply_datatables.py, which only creates missing tables and adds missing columns; it never drops or changes existing ones. 'description' keys are documentation and are stripped before sending. Every table hangs off m_client: the foreign key column client_id is added by Fineract and is the client the row belongs to. Write rows with locale=en, dateFormat=yyyy-MM-dd, dateTimeFormat=yyyy-MM-dd HH:mm:ss.",
+  "description": "Fineract datatables for the Zera Covenant Scheme (docs/zera/PLATFORM.md). Applied by apply_datatables.py, which only creates missing tables and adds missing columns; it never drops or changes existing ones. 'description' keys are documentation and are stripped before sending. Every table hangs off m_client (foreign key client_id), except m_group_profile and m_group_signatory, which hang off m_group (foreign key group_id) for informal groups. Write rows with locale=en, dateFormat=yyyy-MM-dd, dateTimeFormat=yyyy-MM-dd HH:mm:ss.",
   "datatables": [
     {
       "datatableName": "m_member_profile",
@@ -310,6 +310,133 @@
           "length": 40,
           "description": "Gateway application id",
           "indexed": true
+        },
+        {
+          "name": "main_business",
+          "type": "string",
+          "length": 200,
+          "description": "Main business / purpose"
+        },
+        {
+          "name": "profile_status",
+          "type": "string",
+          "length": 20,
+          "description": "submitted | active | rejected | suspended (mirrors the gateway)"
+        }
+      ]
+    },
+    {
+      "datatableName": "m_group_profile",
+      "apptableName": "m_group",
+      "multiRow": false,
+      "description": "Informal group profile (same columns as m_institution_profile, on the Fineract group)",
+      "columns": [
+        {
+          "name": "institution_kind",
+          "type": "string",
+          "length": 20,
+          "description": "legal | informal",
+          "mandatory": true
+        },
+        {
+          "name": "institution_type",
+          "type": "string",
+          "length": 40,
+          "description": "company | ngo | church | school | association | group | other"
+        },
+        {
+          "name": "registration_no",
+          "type": "string",
+          "length": 60,
+          "description": "Registration / incorporation number (legal entities)",
+          "indexed": true
+        },
+        {
+          "name": "registration_authority",
+          "type": "string",
+          "length": 100,
+          "description": "e.g. URSB, NGO Bureau"
+        },
+        {
+          "name": "registration_date",
+          "type": "date",
+          "description": "Date of registration / formation"
+        },
+        {
+          "name": "tin",
+          "type": "string",
+          "length": 30,
+          "description": "Tax identification number"
+        },
+        {
+          "name": "registered_address",
+          "type": "string",
+          "length": 200,
+          "description": "Registered office address"
+        },
+        {
+          "name": "physical_address",
+          "type": "string",
+          "length": 200,
+          "description": "Where the institution operates"
+        },
+        {
+          "name": "district",
+          "type": "string",
+          "length": 80,
+          "description": "District"
+        },
+        {
+          "name": "country",
+          "type": "string",
+          "length": 2,
+          "description": "ISO alpha-2"
+        },
+        {
+          "name": "contact_phone",
+          "type": "string",
+          "length": 20,
+          "description": "E.164"
+        },
+        {
+          "name": "contact_email",
+          "type": "string",
+          "length": 120,
+          "description": "Email"
+        },
+        {
+          "name": "approvals_required",
+          "type": "number",
+          "description": "Signatory approvals needed per transaction (mandate)"
+        },
+        {
+          "name": "mandate_rules",
+          "type": "text",
+          "description": "Free-text mandate as resolved by the governing body"
+        },
+        {
+          "name": "resolution_doc_id",
+          "type": "number",
+          "description": "Fineract document id of the resolution / mandate"
+        },
+        {
+          "name": "application_ref",
+          "type": "string",
+          "length": 40,
+          "description": "Gateway application id",
+          "indexed": true
+        },
+        {
+          "name": "main_business",
+          "type": "string",
+          "length": 200,
+          "description": "Main business / purpose"
+        },
+        {
+          "name": "profile_status",
+          "type": "string",
+          "length": 20,
+          "description": "submitted | active | rejected | suspended (mirrors the gateway)"
         }
       ]
     },
@@ -319,6 +446,100 @@
       "entitySubType": "Entity",
       "multiRow": true,
       "description": "Authorised signatories of an institution client. One row per signatory appointment.",
+      "columns": [
+        {
+          "name": "full_name",
+          "type": "string",
+          "length": 150,
+          "description": "Signatory name",
+          "mandatory": true
+        },
+        {
+          "name": "signatory_client_id",
+          "type": "number",
+          "description": "Fineract client id if the signatory is also an individual member",
+          "indexed": true
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "length": 40,
+          "description": "chair | secretary | treasurer | director | trustee | other",
+          "mandatory": true
+        },
+        {
+          "name": "mandate",
+          "type": "string",
+          "length": 30,
+          "description": "sole | any_two | all | with_chair (how they sign)"
+        },
+        {
+          "name": "mandate_limit",
+          "type": "decimal",
+          "description": "Largest single transaction this signatory may approve (UGX); empty = no limit"
+        },
+        {
+          "name": "can_approve",
+          "type": "boolean",
+          "description": "May approve transactions"
+        },
+        {
+          "name": "id_type",
+          "type": "string",
+          "length": 30,
+          "description": "NATIONAL_ID | PASSPORT | ..."
+        },
+        {
+          "name": "id_number",
+          "type": "string",
+          "length": 40,
+          "description": "Identification number"
+        },
+        {
+          "name": "id_country",
+          "type": "string",
+          "length": 2,
+          "description": "ISO alpha-2"
+        },
+        {
+          "name": "phone",
+          "type": "string",
+          "length": 20,
+          "description": "E.164 (approval alerts)"
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "length": 120,
+          "description": "Email"
+        },
+        {
+          "name": "proof_doc_id",
+          "type": "number",
+          "description": "Fineract document id of the appointment / ID copy"
+        },
+        {
+          "name": "appointed_on",
+          "type": "date",
+          "description": "Appointment date"
+        },
+        {
+          "name": "ended_on",
+          "type": "date",
+          "description": "When the appointment ended"
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "description": "Appointment in force"
+        }
+      ]
+    },
+    {
+      "datatableName": "m_group_signatory",
+      "apptableName": "m_group",
+      "multiRow": true,
+      "description": "Informal group signatories (same columns as m_signatory, on the Fineract group)",
       "columns": [
         {
           "name": "full_name",

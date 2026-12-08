@@ -2,3 +2,4 @@
 alerts.env
 member-web/
 secrets/
+gateway.env

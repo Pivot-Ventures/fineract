@@ -13,7 +13,7 @@ fill() { # line -> line with CHANGE_ME replaced by a random value
 }
 
 # Secrets that can be added to a running install (nothing was created with them yet).
-SAFE_TO_GENERATE=(ALERTS_SERVICE_KEY MEMBER_CARD_KEY MONITOR_KEY)
+SAFE_TO_GENERATE=(ALERTS_SERVICE_KEY MEMBER_CARD_KEY MONITOR_KEY RECON_PAYER_KEY)
 
 if [[ -e .env ]]; then
   added=()

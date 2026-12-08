@@ -37,7 +37,7 @@ test("Scheme pages: shell, nav key, own script, no inline script, no innerHTML",
     const html = fs.readFileSync(path.join(__dirname, "..", p + ".html"), "utf8");
     assert.match(html, new RegExp('<body data-page="' + p + '">'));
     assert.match(html, new RegExp('<script src="assets/' + p + '.js"></script>'));
-    assert.match(html, /<script src="assets\/api.js"><\/script>\s*<script src="assets\/app.js"><\/script>/);
+    assert.match(html, /<script src="assets\/api.js"><\/script>\s*<script src="assets\/brand.js"><\/script>\s*<script src="assets\/app.js"><\/script>/);
     assert.doesNotMatch(html, /<script>(?!<)|<script(?![^>]*src=)[^>]*>/, p + " has an inline script");
     assert.doesNotMatch(html, /\son[a-z]+="/, p + " has an inline event handler");
     const js = fs.readFileSync(path.join(__dirname, "..", "assets", p + ".js"), "utf8");

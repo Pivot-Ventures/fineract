@@ -28,6 +28,7 @@ const FIELDS = {
   registration_approved: REF_NOTICE_FIELDS,
   registration_rejected: NOTICE_FIELDS,
   member_suspended: NOTICE_FIELDS,
+  member_reactivated: NOTICE_FIELDS,
   /* payments and fees */
   payment_received: PAYMENT_FIELDS,
   payment_failed: PAYMENT_FIELDS,
@@ -41,7 +42,10 @@ const FIELDS = {
   signatory_approval_needed: PAYMENT_FIELDS,
   child_adult_notice: NOTICE_FIELDS,
   /* content */
-  announcement: ["memberName", "headline", "date", "branch"]
+  announcement: ["memberName", "headline", "date", "branch"],
+  support_reply: REF_NOTICE_FIELDS,
+  /* operations (monitor service -> on-call phone) */
+  ops_alert: ["headline", "date"]
 };
 
 const TYPES = Object.keys(FIELDS);
@@ -129,6 +133,9 @@ function defaultTemplates() {
     scheme("member_suspended", "Membership suspended",
       "Zera Scheme: your membership has been suspended. You cannot sign in or make payments until it is reactivated. Call {{branch}} for help.",
       ["branch"]),
+    scheme("member_reactivated", "Membership reactivated",
+      "Zera Scheme: [[{{memberName}}, ]]your membership has been reactivated. You can sign in to the member app again.",
+      ["branch"]),
     scheme("payment_received", "Payment received",
       "Zera Scheme: payment of {{amount}} received[[ on {{date}}]].[[ Ref {{reference}}.]] Thank you.",
       ["amount", "reference"]),
@@ -158,6 +165,12 @@ function defaultTemplates() {
       ["date", "branch"]),
     scheme("announcement", "Announcement",
       "Zera Scheme: [[{{headline}} ]]Open the member app for the full announcement.",
+      ["headline"]),
+    scheme("support_reply", "Support enquiry reply",
+      "Zera Scheme: there is a new reply to your enquiry[[ {{reference}}]]. Open the member app to read it.",
+      ["reference"]),
+    scheme("ops_alert", "Operations alert (on-call)",
+      "Zera ops: {{headline}}",
       ["headline"])
   ];
 }

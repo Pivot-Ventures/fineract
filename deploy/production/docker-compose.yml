@@ -169,6 +169,18 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      # Payments: production refuses mock/sandbox adapters, and no channel is offered to members
+      # until PAYMENTS_CHANNELS lists it (e.g. "mtn,airtel,card,bank") with live credentials in
+      # gateway.env. Reconciliation hashes payer numbers with RECON_PAYER_KEY (gen-secrets.sh).
+      PAYMENTS_REQUIRE_LIVE: "true"
+      PAYMENTS_CHANNELS: ${PAYMENTS_CHANNELS:-none}
+      RECON_PAYER_KEY: ${RECON_PAYER_KEY:?set in .env (scripts/gen-secrets.sh)}
+      RECON_REPORT_EMAILS: ${RECON_REPORT_EMAILS:-}
+      SCHEME_CONFIG: /data/scheme.json
+    # Provider credentials (MTN_*, AIRTEL_*, FLW_*, BANK_*): see gateway.env.example. Optional file.
+    env_file:
+      - path: ./gateway.env
+        required: false
     volumes:
       - gateway_data:/data
       # Created (mode 700) by scripts/gen-secrets.sh; holds fcm.json when push is enabled.

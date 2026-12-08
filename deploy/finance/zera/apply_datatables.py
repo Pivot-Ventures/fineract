@@ -88,10 +88,12 @@ def validate(spec: dict) -> list[dict]:
         if name in seen:
             raise SystemExit(f"duplicate datatable {name}")
         seen.add(name)
-        if t.get("apptableName") != "m_client":
-            raise SystemExit(f"{name}: only m_client tables are expected here")
+        if t.get("apptableName") not in ("m_client", "m_group"):
+            raise SystemExit(f"{name}: only m_client and m_group tables are expected here")
+        if (t["apptableName"] == "m_client") != bool(t.get("entitySubType")):
+            raise SystemExit(f"{name}: entitySubType is required for m_client tables and not allowed otherwise")
         cols = [c["name"] for c in t["columns"]]
-        if len(cols) != len(set(cols)) or {"id", "client_id"} & set(cols):
+        if len(cols) != len(set(cols)) or {"id", "client_id", "group_id"} & set(cols):
             raise SystemExit(f"{name}: duplicate or reserved column name")
         for c in t["columns"]:
             if c["type"] == "string" and not c.get("length"):
@@ -104,8 +106,10 @@ def plan(tables: list[dict], existing: dict[str, set[str]]) -> list[tuple]:
     for t in tables:
         name = t["datatableName"]
         if name not in existing:
-            body = {"datatableName": name, "apptableName": t["apptableName"], "entitySubType": t["entitySubType"],
+            body = {"datatableName": name, "apptableName": t["apptableName"],
                     "multiRow": bool(t.get("multiRow")), "columns": [clean_column(c) for c in t["columns"]]}
+            if t.get("entitySubType"):
+                body["entitySubType"] = t["entitySubType"]
             steps.append(("create", name, "POST", "/datatables", body))
             continue
         missing = [c for c in t["columns"] if c["name"] not in existing[name]]

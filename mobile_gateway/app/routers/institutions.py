@@ -280,31 +280,14 @@ def notify(kind: str, client_id: int, key: str, context: dict | None = None):
 
 
 async def core_put(path: str, body: dict):
-    c = core()
-    if hasattr(c, "put"):
-        return await c.put(path, body)
-    return await c._request("PUT", path, json=body)
+    return await core().put(path, body)
 
 
 async def core_upload(entity: str, entity_id: int, name: str, description: str, file_name: str,
                       content_type: str, data: bytes) -> int | None:
     """POST /{entity}/{id}/documents (multipart, Fineract DocumentApiResource)."""
-    c = core()
-    if hasattr(c, "upload"):
-        return await c.upload(entity, entity_id, name, description, file_name, content_type, data)
-    try:
-        res = await c._client.post(f"/{entity}/{int(entity_id)}/documents",
-                                   data={"name": name, "description": description},
-                                   files={"file": (file_name, data, content_type)})
-    except httpx.HTTPError as exc:
-        raise FineractError(f"Core banking unreachable: {exc.__class__.__name__}", 503) from exc
-    if res.status_code >= 400:
-        raise FineractError(f"Document upload refused (HTTP {res.status_code})",
-                            422 if res.status_code < 500 else 502)
-    try:
-        body = res.json()
-    except ValueError:
-        body = {}
+    body = await core().upload(f"/{entity}/{int(entity_id)}/documents", {"name": name, "description": description},
+                               file_name, data, content_type)
     return (body or {}).get("resourceId")
 
 
@@ -581,15 +564,21 @@ async def _mirror_signatories(org):
         current = {p["client_id"]: p for p in people(org["id"]) if p["signatory"]}
         today = today_local()
         for cid, p in current.items():
-            values = {"signatory_role": (p["title"] or "signatory")[:40], "mandate_limit": p["mandate_limit"],
-                      "signatory_status": "active"}
-            if cid in existing and existing[cid].get("signatory_status") == "active":
+            # Column names: deploy/finance/zera/datatables.json (m_signatory / m_group_signatory).
+            values = {"role": (p["title"] or "other")[:40], "mandate_limit": p["mandate_limit"],
+                      "can_approve": True, "active": True}
+            if cid in existing and existing[cid].get("active") in (True, 1, "true"):
                 await dt_update(table, app_id, values, existing[cid].get("id"))
             else:
-                await dt_add(table, app_id, {"signatory_client_id": cid, "start_date": today, **values})
+                try:
+                    name = (await core().get(f"/clients/{int(cid)}")).get("displayName") or f"Member {cid}"
+                except FineractError:
+                    name = f"Member {cid}"
+                await dt_add(table, app_id, {"full_name": name[:150], "signatory_client_id": cid,
+                                             "appointed_on": today, **values})
         for cid, r in existing.items():
-            if cid not in current and r.get("signatory_status") == "active":
-                await dt_update(table, app_id, {"signatory_status": "removed", "end_date": today}, r.get("id"))
+            if cid not in current and r.get("active") in (True, 1, "true"):
+                await dt_update(table, app_id, {"active": False, "ended_on": today}, r.get("id"))
 
     await _mirror(org["id"], "signatories", run())
 
@@ -833,18 +822,18 @@ async def register_institution(body: InstitutionIn, by: str, applicant: dict | N
         await _upload_org_doc(org, d, by)
 
     table, app_id = _profile_table(org)
-    await _mirror(org_id, "profile", dt_add(table, app_id, {
-        "institution_kind": body.kind, "category": body.category, "registration_no": body.registrationNo,
-        "incorporation_date": body.incorporationDate, "constitution": body.constitution,
+    await _mirror(org_id, "profile", dt_add(table, app_id, {k: v for k, v in {
+        "institution_kind": body.kind, "institution_type": body.category, "registration_no": body.registrationNo,
+        "registration_date": body.incorporationDate, "mandate_rules": body.constitution,
         "main_business": body.mainBusiness, "approvals_required": required, "profile_status": "submitted",
-        "gateway_institution_id": org_id}))
+        "application_ref": f"INST-{org_id}"}.items() if v is not None}))
     await _mirror_signatories(org)
     if body.kind == "legal":
         async def owners_rows():
             for o in body.beneficialOwners:
                 await dt_add("m_beneficial_owner", client_id, {
-                    "owner_name": o.name, "id_number": o.idNumber, "nationality": o.nationality.upper(),
-                    "ownership_pct": o.ownershipPct, "is_pep": o.pep})
+                    "full_name": o.name, "id_number": o.idNumber, "nationality": o.nationality.upper(),
+                    "ownership_percent": o.ownershipPct, "is_pep": o.pep, "active": True})
         await _mirror(org_id, "beneficial owners", owners_rows())
     log.info("institution %s registered (%s) by %s", org_id, body.kind, by.split(":")[0])
     return org_row(org_id)
@@ -1574,8 +1563,8 @@ async def admin_owners(org_id: int, body: OwnersIn, request: Request,
     async def rows():
         for o in body.beneficialOwners:
             await dt_add("m_beneficial_owner", org["fineract_client_id"], {
-                "owner_name": o.name, "id_number": o.idNumber, "nationality": o.nationality.upper(),
-                "ownership_pct": o.ownershipPct, "is_pep": o.pep})
+                "full_name": o.name, "id_number": o.idNumber, "nationality": o.nationality.upper(),
+                "ownership_percent": o.ownershipPct, "is_pep": o.pep, "active": True})
     await _mirror(org_id, "beneficial owners", rows())
     store().audit(f"staff:{staff}", "institution_owners_updated", org["fineract_client_id"],
                   {"org": org_id, "count": len(body.beneficialOwners)}, _staff_ip(request))

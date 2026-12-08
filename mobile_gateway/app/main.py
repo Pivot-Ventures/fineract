@@ -83,7 +83,13 @@ async def _fineract_error(_: Request, exc: FineractError):
 
 @app.middleware("http")
 async def _no_store(request: Request, call_next):
-    response = await call_next(request)
+    # Desk's Fineract two-factor token, checked by Fineract.staff_permissions for staff routes.
+    from .fineract import staff_tfa_token
+    tfa = staff_tfa_token.set(request.headers.get("x-staff-tfa-token", "")[:200])
+    try:
+        response = await call_next(request)
+    finally:
+        staff_tfa_token.reset(tfa)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -209,6 +215,18 @@ class MemberContext:
         return self.member["client_id"]
 
 
+def suspended(client_id: int) -> bool:
+    """Scheme suspension (registration module). Checked at login, activation and on every member call."""
+    try:
+        from .routers.registration import is_suspended
+    except ImportError:
+        return False
+    return is_suspended(client_id)
+
+
+SUSPENDED = ("suspended", "Your membership is suspended. Contact the Scheme office.")
+
+
 async def member_ctx(request: Request, authorization: str = Header(default=""),
                      x_device_key: str = Header(default="")) -> MemberContext:
     s, st = get_settings(), store()
@@ -222,6 +240,9 @@ async def member_ctx(request: Request, authorization: str = Header(default=""),
             st.delete_session(token)
         raise ApiError(401, "session_expired", "Your session has ended. Enter your PIN to continue.")
     member = st.member(sess["client_id"])
+    if member and suspended(member["client_id"]):
+        st.delete_session(token)
+        raise ApiError(423, *SUSPENDED)
     if not member or member["status"] != "active":
         st.delete_session(token)
         raise ApiError(423, "locked", "Mobile banking is not active for this account. Visit your branch.")
@@ -386,6 +407,8 @@ async def activate(body: ActivateBody, request: Request):
         st.audit("member", "activation_failed", member["client_id"], None, ip)
         raise generic
     check_new_pin(body.pin)
+    if suspended(member["client_id"]):
+        raise ApiError(423, *SUSPENDED)
     client = await core().get(f"/clients/{member['client_id']}")
     if not (client.get("active") or (client.get("status") or {}).get("value") == "Active"):
         raise ApiError(423, "inactive", "Your membership is not active. Visit your branch.")
@@ -415,6 +438,8 @@ async def login(body: LoginBody, request: Request):
         raise ApiError(401, "device_not_registered",
                        "This phone is not the one registered for your account. Ask your branch for an activation code to move mobile banking to this phone.")
     check_pin(member, body.pin, ip)
+    if suspended(member["client_id"]):
+        raise ApiError(423, *SUSPENDED)
     client = await core().get(f"/clients/{member['client_id']}")
     if not (client.get("active") or (client.get("status") or {}).get("value") == "Active"):
         raise ApiError(423, "inactive", "Your membership is not active. Visit your branch.")

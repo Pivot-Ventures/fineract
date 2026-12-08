@@ -13,8 +13,15 @@ import httpx
 
 log = logging.getLogger("gateway.alerts")
 
-TYPES = ("transfer", "loan_repay", "pin", "activation", "mobile_blocked")
-CONTEXT_KEYS = ("amount", "account", "balance", "reference", "memberName")
+# Must match the alerts service's service types (alerts/src/templates.js FIELDS, minus the
+# Fineract-hook-only deposit / withdrawal / loan_disburse).
+TYPES = ("transfer", "loan_repay", "pin", "activation", "mobile_blocked",
+         "registration_received", "registration_approved", "registration_rejected",
+         "member_suspended", "member_reactivated",
+         "payment_received", "payment_failed", "subscription_due", "subscription_overdue",
+         "savings_reminder", "contribution_missed", "goal_reached",
+         "signatory_approval_needed", "child_adult_notice", "announcement", "support_reply")
+CONTEXT_KEYS = ("amount", "account", "balance", "reference", "memberName", "headline", "date")
 
 
 class Alerts:

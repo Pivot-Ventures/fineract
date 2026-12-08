@@ -128,7 +128,8 @@ def test_registration_rules(zenv):
     assert r.status_code == 200
     z.suspended.add(1)
     r = z.c.post("/v1/children", headers=hg, json=child_body())
-    assert r.status_code == 422 and r.json()["code"] == "suspended"
+    # A suspended member's session is refused before any module runs (app.main.member_ctx).
+    assert r.status_code == 423 and r.json()["code"] == "suspended"
     # Staff registration for a guardian who is not active is refused too.
     r = z.c.post("/v1/admin/children", headers=STAFF_H, json={**child_body(), "guardianClientId": 5})
     assert r.status_code == 422 and r.json()["code"] == "not_active"

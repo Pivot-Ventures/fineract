@@ -19,9 +19,13 @@ header {
 	X-Frame-Options "DENY"
 	Referrer-Policy "no-referrer"
 	Permissions-Policy "camera=(self), microphone=(), geolocation=()"
-	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	-Server
 }
+
+# One CSP per path. A header set here would override the /member/* one below (Caddy applies this
+# site-level header last), so the strict policy is scoped to everything except the member portal.
+@not_member not path /member /member/*
+header @not_member Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 # Members never reach Fineract directly: the app talks only to the gateway, which checks
 # ownership of every account it touches.

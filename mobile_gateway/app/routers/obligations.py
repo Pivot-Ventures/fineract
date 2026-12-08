@@ -841,22 +841,10 @@ FEE_CHARGES = (("fees.joiningFee", "joiningFeeChargeId"), ("fees.annualSubscript
 async def staff_fineract(x_staff_authorization: str, method: str, path: str, body: dict):
     """Call Fineract as the signed-in Desk user (their permissions, their maker-checker, their name in
     Fineract's audit), never as the gateway service user."""
-    fin = core()
-    key = x_staff_authorization[6:]
-    async with httpx.AsyncClient(base_url=fin._base_url, verify=fin._verify, transport=fin._transport, timeout=30.0,
-                                 headers={"Fineract-Platform-TenantId": fin._tenant, "Accept": "application/json",
-                                          "Authorization": f"Basic {key}"}) as c:
-        try:
-            res = await c.request(method, path, json=body)
-        except httpx.HTTPError:
-            return {"ok": False, "message": "Core banking unreachable"}
     try:
-        data = res.json() if res.content else {}
-    except ValueError:
-        data = {}
-    if res.status_code >= 400:
-        from ..fineract import _error_message
-        return {"ok": False, "message": _error_message(data, res.status_code)}
+        data = await core().as_staff(x_staff_authorization[6:], method, path, body)
+    except FineractError as exc:
+        return {"ok": False, "message": exc.message}
     if (data or {}).get("commandId") and not (data or {}).get("resourceId"):
         return {"ok": True, "pendingApproval": True, "message": "Waiting for a checker in Fineract"}
     return {"ok": True}

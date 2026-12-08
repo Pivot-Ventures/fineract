@@ -128,7 +128,7 @@ function summarize(type, rows, reason) {
 }
 
 /**
- * job: { type, phone (normalised), ctx (whitelisted), source, channels? }
+ * job: { type, phone (normalised), ctx (whitelisted), source, channels?, allowed? }
  * Channels are tried in ALERTS_CHANNEL_ORDER (filtered by the template
  * toggles, or forced for a test-send). The first success stops the chain;
  * a failure falls through to the next channel. Never both on success.
@@ -141,8 +141,11 @@ async function deliver(job, deps) {
   if (!template) {
     reason = "no template for this event type";
   } else {
+    // job.channels forces a test-send; job.allowed (the member's preferences, sent by the gateway)
+    // can only narrow what the template enables, never widen it.
     const order = job.channels || deps.config.channelOrder.filter(function (channel) {
-      return channel === "sms" ? template.smsEnabled : template.whatsappEnabled;
+      return (channel === "sms" ? template.smsEnabled : template.whatsappEnabled) &&
+        (!job.allowed || job.allowed.indexOf(channel) >= 0);
     });
     if (!order.length) {
       reason = "no channel enabled for this event type";

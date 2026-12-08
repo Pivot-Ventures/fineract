@@ -468,41 +468,18 @@ async def deliver_otp(app_id: str, channel: str, destination: str, code: str, pu
 # ---------------------------------------------------------------- Fineract helpers
 
 async def fx_put(path: str, body: dict):
-    return await core()._request("PUT", path, json=body)
+    return await core().put(path, body)
 
 
 async def fx_upload(path: str, name: str, description: str, filename: str, content: bytes, content_type: str):
-    """Multipart upload (Fineract documents API). The JSON client has no multipart helper."""
-    client = core()._client
-    try:
-        res = await client.post(path, data={"name": name, "description": description},
-                                files={"file": (filename, content, content_type)})
-    except httpx.HTTPError as exc:
-        raise FineractError(f"Core banking unreachable: {exc.__class__.__name__}", 503) from exc
-    try:
-        data = res.json() if res.content else None
-    except ValueError:
-        data = None
-    if res.status_code >= 400:
-        status = 422 if 400 <= res.status_code < 500 and res.status_code not in (401, 403) else 502
-        raise FineractError(f"Document upload failed (HTTP {res.status_code})", status)
-    return data or {}
+    """Multipart upload (Fineract documents API)."""
+    return await core().upload(path, {"name": name, "description": description}, filename, content, content_type)
 
 
 async def fx_client_search(text: str) -> list[dict]:
     """Fineract POST /v2/clients/search (account no, name, external id, mobile, ID number; substring match).
     The search text travels in the body, so phone and ID numbers never appear in a URL or an access log."""
-    client = core()._client
-    base = str(client.base_url).rstrip("/")
-    url = (base[:-3] if base.endswith("/v1") else base) + "/v2/clients/search"
-    try:
-        res = await client.post(url, json={"request": {"text": text}, "page": 0, "size": 50})
-    except httpx.HTTPError as exc:
-        raise FineractError(f"Core banking unreachable: {exc.__class__.__name__}", 503) from exc
-    if res.status_code >= 400:
-        status = 422 if 400 <= res.status_code < 500 and res.status_code not in (401, 403) else 502
-        raise FineractError(f"Client search failed (HTTP {res.status_code})", status)
-    data = res.json() if res.content else {}
+    data = await core().post_v2("/clients/search", {"request": {"text": text}, "page": 0, "size": 50})
     return [h for h in (data.get("content") if isinstance(data, dict) else data) or [] if isinstance(h, dict)]
 
 

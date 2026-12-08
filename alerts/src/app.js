@@ -89,9 +89,16 @@ function sanitizeServiceEvent(body, config) {
   if (!idempotencyKey) throw bad("idempotencyKey is required");
   const context = body.context == null ? {} : body.context;
   if (typeof context !== "object" || Array.isArray(context)) throw bad("context must be an object");
+  let channels = null;
+  if (body.channels !== undefined && body.channels !== null) {
+    if (!Array.isArray(body.channels)) throw bad("channels must be an array");
+    channels = body.channels.map(function (c) { return clip(c, 10); });
+    if (channels.some(function (c) { return c !== "sms" && c !== "whatsapp"; })) throw bad("channels may only contain sms, whatsapp");
+  }
   return {
     type: type,
     idempotencyKey: idempotencyKey,
+    channels: channels,
     memberId: text(body.memberId, "memberId", 64, /^[A-Za-z0-9_-]+$/),
     phone: normalizePhone(body.phone, config.extraPrefixes),
     facts: {
@@ -272,6 +279,7 @@ function createApp(overrides) {
         type: event.type,
         source: "service",
         phone: event.phone,
+        allowed: event.channels,
         ctx: buildContext(event.type, event.facts, config)
       }, { store: store, http: http, config: config, log: log });
     });

@@ -80,7 +80,14 @@ class FakeCore:
             if body == {"username": "teller", "password": "secret"}:
                 return httpx.Response(200, json={"authenticated": True, "username": "teller",
                                                  "permissions": ["UPDATE_CLIENT"]})
+            if body == {"username": "mfa", "password": "secret"}:   # Fineract 2FA on, no BYPASS_TWOFACTOR
+                return httpx.Response(200, json={"authenticated": True, "username": "mfa",
+                                                 "permissions": ["UPDATE_CLIENT"],
+                                                 "isTwoFactorAuthenticationRequired": True})
             return httpx.Response(401, json={})
+        if path == "/twofactor":
+            ok = request.headers.get("Fineract-Platform-TFA-Token") == "good-token"
+            return httpx.Response(200 if ok else 401, json=[] if ok else {})
         if path.startswith("/clients/") and path.endswith("/accounts"):
             cid = int(path.split("/")[2])
             sav = [{"id": s["id"], "status": {"active": True}} for s in self.savings.values() if s["clientId"] == cid]
@@ -484,3 +491,26 @@ def test_alerts_off_without_url_or_key(env, monkeypatch):
     main.configure(main.store(), main.core())
     assert isinstance(main._state["alerts"], Alerts)
     asyncio.run(main._state["alerts"].close())
+
+
+def test_staff_two_factor_is_enforced_when_fineract_requires_it(env):
+    c, _ = env
+    mfa = "Basic " + base64.b64encode(b"mfa:secret").decode()
+    url = "/v1/admin/members/1/activation"
+    assert c.post(url, headers={"X-Staff-Authorization": mfa}).status_code == 401
+    assert c.post(url, headers={"X-Staff-Authorization": mfa, "X-Staff-TFA-Token": "stolen"}).status_code == 401
+    assert c.post(url, headers={"X-Staff-Authorization": mfa, "X-Staff-TFA-Token": "good-token"}).status_code == 200
+    # a user Fineract does not require 2FA for (e.g. 2FA off) still signs in with the password alone
+    assert c.post(url, headers={"X-Staff-Authorization": STAFF}).status_code == 200
+
+
+def test_suspended_member_cannot_sign_in_activate_or_keep_a_session(env, monkeypatch):
+    c, _ = env
+    h = enrol(c)
+    assert c.get("/v1/me", headers=h).status_code == 200
+    suspended = {1}
+    monkeypatch.setattr(main, "suspended", lambda cid: cid in suspended)
+    r = c.get("/v1/me", headers=h)
+    assert r.status_code == 423 and r.json()["code"] == "suspended"
+    login = c.post("/v1/auth/login", json={"memberNo": "000000001", "pin": "4826", "deviceKey": DEVICE})
+    assert login.status_code == 423 and login.json()["code"] == "suspended"

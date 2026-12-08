@@ -30,3 +30,9 @@ def mount_all(app) -> None:
         router = getattr(m, "router", None)
         if router is not None:
             app.include_router(router)
+
+
+# Importing a feature module first (`from app.routers import payments`) would otherwise reach
+# app.deps -> app.main -> mount_all() while that module is half-initialised. Loading app.main here,
+# after mount_all exists, makes every import order work: main mounts all modules, then returns.
+from .. import main as _main  # noqa: E402,F401

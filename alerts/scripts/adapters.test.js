@@ -570,8 +570,8 @@ test("templates cannot use tokens outside the type's whitelist (no codes, no PIN
     const types = defaultTemplates().map(function (t) { return t.type; });
     assert.deepEqual(types.slice(0, 8), ["deposit", "withdrawal", "loan_disburse", "loan_repay", "transfer", "pin", "activation", "mobile_blocked"]);
     assert.deepEqual(types.slice(8), ["registration_received", "registration_approved", "registration_rejected", "member_suspended",
-      "payment_received", "payment_failed", "subscription_due", "subscription_overdue", "savings_reminder", "contribution_missed",
-      "goal_reached", "signatory_approval_needed", "child_adult_notice", "announcement"]);
+      "member_reactivated", "payment_received", "payment_failed", "subscription_due", "subscription_overdue", "savings_reminder", "contribution_missed",
+      "goal_reached", "signatory_approval_needed", "child_adult_notice", "announcement", "support_reply", "ops_alert"]);
     const activation = defaultTemplates().filter(function (t) { return t.type === "activation"; })[0];
     assert.match(activation.smsBody, /activated on a new phone/);
     assert.equal(/code/i.test(activation.smsBody), false);
@@ -731,4 +731,29 @@ test("render: date and headline only reach the types that allow them", function 
   const ctx = buildContext("pin", { headline: "Hello", date: "2027-01-01" }, {});
   assert.equal(ctx.headline, undefined);
   assert.equal(renderText("{{headline}}", ctx), "");
+});
+
+test("service events: member channel preferences narrow the template's channels", async function () {
+  const h = await harness(Object.assign({}, LIVE_ENV, { ALERTS_LIVE: undefined }));
+  try {
+    const bad = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-0", channels: ["push"] }), h.service());
+    assert.equal(bad.status, 400);
+    const none = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-1", channels: [] }), h.service());
+    assert.equal(none.status, 200);
+    assert.notEqual(none.json.status, "dry_run");
+    const sms = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-2", channels: ["sms"] }), h.service());
+    assert.equal(sms.status, 200);
+    assert.equal(sms.json.status, "dry_run");
+  } finally { await h.close(); }
+});
+
+test("new scheme types are accepted from the gateway and the monitor", async function () {
+  const h = await harness(Object.assign({}, LIVE_ENV, { ALERTS_LIVE: undefined }));
+  try {
+    for (const type of ["member_reactivated", "support_reply", "ops_alert"]) {
+      const res = await h.call("POST", "/events", serviceEvent({ type: type, idempotencyKey: "new-" + type,
+        context: { headline: "Disk 91% full", reference: "ENQ-000012" } }), h.service());
+      assert.equal(res.status, 200, type);
+    }
+  } finally { await h.close(); }
 });

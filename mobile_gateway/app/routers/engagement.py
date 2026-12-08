@@ -785,11 +785,13 @@ async def member_card_photo(ctx: MemberContext = Depends(member_ctx)):
     """The member's own Fineract photo (data URL from /clients/{id}/images) as an image response."""
     # Fineract answers this one as text/plain (a data URL), so it bypasses the JSON helper.
     try:
-        res = await core()._client.get(f"/clients/{int(ctx.client_id)}/images",
-                                       params={"maxWidth": 360, "maxHeight": 420}, headers={"Accept": "text/plain"})
-    except Exception:
-        raise ApiError(503, "core_unavailable", "The SACCO system is temporarily unavailable. Try again shortly.")
-    text = res.text if res.status_code == 200 else ""
+        got = await core().get_bytes(f"/clients/{int(ctx.client_id)}/images?maxWidth=360&maxHeight=420",
+                                     accept="text/plain")
+    except FineractError as exc:
+        if exc.status == 503:
+            raise ApiError(503, "core_unavailable", "The SACCO system is temporarily unavailable. Try again shortly.")
+        got = None
+    text = got[0].decode("ascii", "replace") if got else ""
     m = re.match(r"^data:(image/(?:jpeg|png|gif));base64,(.+)$", text.strip(), re.S)
     if not m:
         raise ApiError(404, "not_found", "No photo on file.")

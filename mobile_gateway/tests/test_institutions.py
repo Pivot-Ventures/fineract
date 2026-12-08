@@ -506,7 +506,8 @@ def test_suspended_signatory_is_excluded(zenv):
     apr = r.json()
     assert [a["clientId"] for a in z.alerts.of("signatory_approval_needed")] == [2]     # Agnes not alerted
     r = z.c.post(f"/v1/approvals/{apr['id']}/approve", headers=ha, json={"pin": PIN})
-    assert r.status_code == 403 and r.json()["code"] == "not_signatory"
+    # A suspended member's session is refused before any module runs (app.main.member_ctx).
+    assert r.status_code == 423 and r.json()["code"] == "suspended"
     # With two of three suspended, a 2-of-3 request cannot even start.
     z.suspended.add(2)
     r, _ = transfer_request(z, org_id, hg)
@@ -514,7 +515,7 @@ def test_suspended_signatory_is_excluded(zenv):
     # A suspended initiator cannot start one.
     z.suspended.clear()
     z.suspended.add(1)
-    assert transfer_request(z, org_id, hg)[0].status_code == 403
+    assert transfer_request(z, org_id, hg)[0].status_code == 423   # refused by member_ctx
 
 
 def test_rejected_when_quorum_unreachable_and_cancel(zenv):
@@ -596,7 +597,8 @@ def test_signatory_change_needs_approvals(zenv):
     assert z.c.get(f"/v1/institutions/{org_id}", headers=ha).status_code == 404    # Agnes removed
     cid = institutions.org_row(org_id)["fineract_client_id"]
     rows = {r["signatory_client_id"]: r for r in z.core.datatables[("m_signatory", cid)]}
-    assert rows[3]["signatory_status"] == "removed" and rows[4]["signatory_status"] == "active"
+    assert rows[3]["active"] is False and rows[3]["ended_on"] and rows[4]["active"] is True
+    assert rows[4]["role"] == "treasurer" and rows[4]["full_name"]
     # Removing below the mandate is refused.
     r = z.c.post(f"/v1/institutions/{org_id}/requests", headers=hg, json={
         "action": "signatory_change", "pin": PIN, "payload": {"remove": [2, 4]}})
@@ -663,8 +665,9 @@ def test_registration_validation(zenv):
     assert z.core.created_clients == [] and z.core.documents == []
     z.suspended.add(1)
     r = z.c.post("/v1/institutions", headers=hg, json=legal_body())
-    assert r.status_code == 422 and r.json()["code"] == "suspended"
+    assert r.status_code == 423 and r.json()["code"] == "suspended"   # refused by member_ctx
     z.suspended.clear()
+    hg = enrol(z, 1)                 # the suspension ended the old session: sign in again
     # Missing documents block approval unless staff explicitly override; signatories never.
     org = z.c.post("/v1/institutions", headers=hg, json=legal_body(documents=[doc("certificate")])).json()
     r = z.c.post(f"/v1/admin/institutions/{org['id']}/approve", headers=STAFF_H, json={})

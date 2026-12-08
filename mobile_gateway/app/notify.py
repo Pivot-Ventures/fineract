@@ -88,6 +88,20 @@ def render(alert_type: str, context: dict, brand: str = "") -> tuple[str, str]:
     return title.format_map(ctx)[:120] or (brand or "Notification"), body.format_map(ctx)[:400]
 
 
+def sms_context(ctx: dict) -> dict:
+    """Map the gateway's context onto the alerts service's whitelisted SMS fields
+    (amount, balance, account, reference, memberName, headline, date)."""
+    out = {k: ctx[k] for k in ("amount", "balance", "account", "reference", "memberName") if k in ctx}
+    if "title" in ctx:
+        out["headline"] = str(ctx["title"])[:100]
+    if "enquiryRef" in ctx and "reference" not in out:
+        out["reference"] = ctx["enquiryRef"]
+    due = str(ctx.get("dueDate") or "")
+    if len(due) == 10 and due[4] == "-" and due[7] == "-":
+        out["date"] = due
+    return out
+
+
 def clean_context(context: dict | None) -> dict:
     return {k: context[k] for k in CONTEXT_KEYS if context and context.get(k) not in (None, "")}
 
@@ -328,7 +342,8 @@ class Notifier:
                                          headers={"X-Alerts-Service-Key": s.alerts_service_key}) as http:
                 res = await http.post(s.alerts_url.rstrip("/") + "/v1/events", json={
                     "type": alert_type, "idempotencyKey": key, "memberId": str(client_id), "phone": phone,
-                    "context": ctx, "channels": channels})
+                    "context": sms_context(ctx),
+                    "channels": [c for c in channels if c in ("sms", "whatsapp")]})
             if res.status_code >= 300:
                 log.warning("alert %s for member %s rejected: HTTP %s", alert_type, client_id, res.status_code)
                 return "rejected"

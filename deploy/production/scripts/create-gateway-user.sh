@@ -4,7 +4,10 @@
 # you want to rotate the password. The password is generated here and never shown.
 #
 # Permissions: read clients / savings / loans, and create account transfers (member-to-member
-# transfers and loan repayments from savings). No deposits, withdrawals, approvals or admin.
+# transfers and loan repayments from savings). For the Zera Scheme modules it also creates and
+# activates members and their accounts, posts provider-verified payments and undoes postings that
+# two staff approved; each is listed below with the module that needs it. No withdrawals, no
+# loans, no user/role/config admin.
 # Plus:
 #   BYPASS_TWOFACTOR      the gateway is a machine user: it cannot receive one-time codes, so it is
 #                         exempt from Fineract staff 2FA. Grant this to NO other user or role.
@@ -20,8 +23,33 @@ fx_init
 tenant="$FX_TENANT"
 gw_user="${GATEWAY_FINERACT_USER:-mobile-gateway}"
 role_name="Mobile Gateway"
+# Base: member banking (Pivosacc app).
 perms=(READ_CLIENT READ_SAVINGSACCOUNT READ_LOAN CREATE_ACCOUNTTRANSFER READ_ACCOUNTTRANSFER BYPASS_TWOFACTOR)
-optional_perms=(READ_m_member_profile)
+# Zera Scheme modules (docs/zera/PLATFORM.md). Each line names the module that needs it.
+perms+=(
+  # registration: self-registration creates a pending client, its ID, next of kin, documents; staff
+  # approval (decided by a Desk user, executed by the gateway) activates it and opens its accounts.
+  # Keep CREATE_CLIENT out of maker-checker for this role, or self-registration stalls.
+  CREATE_CLIENT UPDATE_CLIENT ACTIVATE_CLIENT REJECT_CLIENT CREATE_CLIENTNOTE
+  READ_CLIENTIDENTIFIER CREATE_CLIENTIDENTIFIER READ_FAMILYMEMBERS CREATE_FAMILYMEMBERS UPDATE_FAMILYMEMBERS
+  CREATE_DOCUMENT READ_DOCUMENT READ_CODEVALUE
+  CREATE_SAVINGSACCOUNT APPROVE_SAVINGSACCOUNT ACTIVATE_SAVINGSACCOUNT CREATE_SHAREACCOUNT
+  # payments: post verified money (deposits, fee charges, share purchases)
+  DEPOSIT_SAVINGSACCOUNT READ_CLIENTCHARGE CREATE_CLIENTCHARGE PAY_CLIENTCHARGE
+  APPROVE_SHAREACCOUNT ACTIVATE_SHAREACCOUNT APPLYADDITIONALSHARES_SHAREACCOUNT APPROVEADDITIONALSHARES_SHAREACCOUNT
+  # reconciliation: undo a wrong posting once two staff approved it in Desk
+  UNDOTRANSACTION_SAVINGSACCOUNT UNDOTRANSACTION_CLIENT
+  # obligations / finance dashboard
+  READ_GLACCOUNT READ_JOURNALENTRY
+  # institutions and informal groups
+  READ_GROUP CREATE_GROUP UPDATE_GROUP ACTIVATE_GROUP
+)
+# Scheme datatables (deploy/finance/zera/apply_datatables.py). Granted only once they exist.
+optional_perms=()
+for t in m_member_profile m_member_status m_guardian_link m_institution_profile m_signatory m_beneficial_owner \
+         m_group_profile m_group_signatory; do
+  optional_perms+=("READ_$t" "CREATE_$t" "UPDATE_$t")
+done
 
 base="$FX_BASE"
 curl_tls=("${FX_TLS[@]}")
