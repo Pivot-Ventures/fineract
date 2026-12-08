@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 72" role="img" aria-label="Zera Covenant Scheme">
+  <rect x="4" y="10" width="52" height="52" rx="12" fill="#1E4D6B"/>
+  <path d="M18 24h24v5L25 47h17v5H17v-5l17-18H18z" fill="#fff"/>
+  <path d="M44 14a10 10 0 0 1 8 8" stroke="#C9973A" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <text x="68" y="40" font-family="Georgia, 'Times New Roman', serif" font-size="30" font-weight="700" fill="#0F2A3D" letter-spacing="1">ZERA</text>
+  <text x="69" y="58" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="#1E4D6B" letter-spacing="2.2">COVENANT SCHEME</text>
+</svg>

@@ -22,7 +22,10 @@ member app ─────HTTPS──►              ├── /fineract-provid
 | Runtime | No test profile, no JDWP debug port, TLS verification on for outbound calls, 2 GB heap, restart on failure, log rotation. |
 | Timezone | Tenant created as `Africa/Kampala`, so end-of-day jobs run at Kampala midnight. (The JVM stays on UTC by design; business dates follow the tenant timezone.) |
 | Data | Named volumes for the database and for client photos/documents (previously lost on every restart because they lived in `/tmp`). |
-| Backups | `scripts/backup.sh` (nightly), `scripts/verify-backup.sh` (proves a restore), `scripts/restore.sh`. |
+| Backups | `scripts/backup.sh` (nightly, encrypted with age to an off-server key), `scripts/verify-backup.sh` (proves a restore), `scripts/restore.sh`. |
+| Encryption at rest | LUKS2 data disk for Docker data and local backups (`scripts/setup-luks.sh`); PostgreSQL has no TDE. |
+| Staff MFA | Fineract two-factor (e-mailed one-time codes) for every Desk user (`scripts/enable-2fa.sh`); only the gateway service user is exempt. |
+| Monitoring | `monitor` service: health, gateway error rate, TLS expiry, disk space, backup freshness → e-mail + SMS. |
 
 Validated on 2026-09-30 on a scratch copy of this stack:
 - fresh tenant came up in `Africa/Kampala`
@@ -135,6 +138,83 @@ To restore into production (stops Fineract and replaces **all** data):
 The service is not published. Caddy strips any browser-supplied `X-Alerts-Service-Key`, and the service checks the Desk staff login against Fineract on every call. Desk events carry only Fineract ids; the service reads the amount, phone and balance from Fineract itself. Only Ugandan mobile numbers are accepted, and sends per phone and per day are capped.
 
 **Payments portal** (`/payments-portal/`): set `PAYMENTS_UPSTREAM` to the payments middleware (`host:port` or an `https://` URL) and run `docker compose up -d caddy`. Without it, `/payments/*` answers 502 and the portal shows "gateway unavailable". It never falls back to demo data; the demo book loads only with `?demo=1` in development. The middleware's Swagger and `/payments/internal/*` routes are not exposed.
+
+## 7. Encrypted backups (required before member data)
+
+1. On an **offline** machine: `age-keygen -o zera-backup-key.txt`. It prints the public key (`age1…`).
+2. Put the public key in `.env`: `BACKUP_AGE_RECIPIENT=age1…` (two custodians: comma-separate two keys).
+3. Store the private key file in two offline places. It never comes to this server except during a restore.
+4. Install `age` on the server (`apt install age`) or let the scripts use a throwaway `alpine:3.20` container.
+
+`backup.sh` then writes `<stamp>/backup.tar.age` + `SHA256SUMS` and refuses to run without a recipient
+(unless `BACKUP_ALLOW_PLAINTEXT=true`, for test installs). Verify or restore with the key supplied at run time:
+
+```bash
+BACKUP_AGE_IDENTITY=/media/usb/zera-backup-key.txt ./scripts/verify-backup.sh /var/backups/pivot-sacco/<stamp>
+BACKUP_AGE_IDENTITY=/media/usb/zera-backup-key.txt ./scripts/restore.sh /var/backups/pivot-sacco/<stamp> --replace-all-data
+```
+
+`restore.sh` now also restores the member gateway database and the alerts data. Older plaintext backup
+folders still work without a key. The full DR runbook (RPO/RTO, restore drill) is `docs/zera/operations.md`.
+
+## 8. Encryption at rest (LUKS)
+
+```bash
+./scripts/setup-luks.sh --device /dev/sdb                                   # dry run: prints the steps
+sudo ./scripts/setup-luks.sh --device /dev/sdb --i-understand-this-erases   # ERASES /dev/sdb
+```
+
+It formats an empty data disk as LUKS2, moves `/var/lib/docker` and `/var/backups/pivot-sacco` onto it and
+sets up unlocking at boot (key file) or by passphrase (`--passphrase-only`). Do it on a new server before
+`docker compose up`, or during a maintenance window. Keep the header backup and passphrase offline.
+
+## 9. Staff two-factor authentication (MFA)
+
+Order on a new install: `harden-tenant.sh` → create named staff users **with e-mail addresses** →
+`create-gateway-user.sh` (grants the gateway `BYPASS_TWOFACTOR`) → set `FINERACT_SMTP_*` in `.env` →
+
+```bash
+./scripts/enable-2fa.sh
+```
+
+It configures Fineract's outgoing e-mail, checks your own user has an e-mail, sets `FINERACT_2FA_ENABLED=true`,
+restarts Fineract, proves a code arrives, then sets 6-digit codes valid 5 minutes and a 12-hour access token.
+Desk then asks for the code after the password. Users without an e-mail address are listed — they cannot
+sign in until one is added. Never give `BYPASS_TWOFACTOR` to a person's role. Lockout recovery and break-glass:
+`docs/zera/operations.md` §8. If the gateway user existed before this change, re-run `create-gateway-user.sh`
+**before** enabling 2FA, or the member app stops working.
+
+The alerts service reads Fineract with the Desk user's own credentials; with 2FA on it must forward the
+user's `X-Staff-TFA-Token` as `Fineract-Platform-TFA-Token` (alerts service change, tracked separately).
+
+## 10. Monitoring
+
+The `monitor` service starts with the stack. Set who gets alerts in `.env`:
+`MONITOR_EMAIL_TO` (uses the `SMTP_*` settings) and `MONITOR_SMS_TO` (via the alerts service, event type
+`ops_alert`, which the alerts service must allow). Check the current state at any time:
+
+```bash
+docker compose run --rm monitor python /srv/monitor.py --once
+```
+
+Details, thresholds and how to silence it during maintenance: `docs/zera/operations.md` §6.
+
+## 11. Member app notifications and gateway settings
+
+- `MEMBER_CARD_KEY`, `MONITOR_KEY`: generated by `gen-secrets.sh` (run it after upgrading: the gateway refuses to
+  start without them). Rotating `MEMBER_CARD_KEY` invalidates every member-card QR code.
+- Push (Firebase Cloud Messaging): in the Firebase console create a service account with the "Firebase Cloud
+  Messaging API Admin" role, download its JSON, then
+  `sudo install -o 1000 -g 1000 -m 600 fcm.json secrets/fcm.json && sudo chown 1000 secrets` and set
+  `FCM_SERVICE_ACCOUNT_FILE=/run/secrets/fcm.json`. Empty = push is only logged.
+- E-mail to members (payment receipts, reminders): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`.
+- `SUPPORT_SLA_HOURS` (default 24): when an unanswered member enquiry turns overdue in Desk.
+- `SENTRY_DSN`: optional error reporting; needs `sentry-sdk` added to the gateway image. Off by default.
+- The gateway is on the `edge` network for outbound FCM and SMTP only; it publishes no ports.
+
+Then `docker compose up -d --build gateway monitor`.
+
+Data protection obligations (DPPA 2019), the personal-data inventory and retention: `docs/zera/data-protection.md`.
 
 ## Not covered here (next steps before migration)
 

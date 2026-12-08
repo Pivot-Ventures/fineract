@@ -367,7 +367,14 @@ allprojects  {
             // Apache-specific GitHub metadata settings file
             '/.asf.yaml',
             // Pivot SACCO Desk frontend (HTML/CSS/JS/Python). Not Apache Fineract Java sources.
-            'desk/**'
+            'desk/**',
+            // Pivot SACCO / Zera platform services, apps, deployment and docs (Node, Python, Dart, shell,
+            // compose, Markdown). Not Apache Fineract sources; licensed with the platform, not ASF headers.
+            'alerts/**',
+            'mobile_gateway/**',
+            'mobile_flutter/**',
+            'deploy/**',
+            'docs/zera/**'
         ]
     }
 }

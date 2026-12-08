@@ -5,32 +5,32 @@
 #
 # Permissions: read clients / savings / loans, and create account transfers (member-to-member
 # transfers and loan repayments from savings). No deposits, withdrawals, approvals or admin.
+# Plus:
+#   BYPASS_TWOFACTOR      the gateway is a machine user: it cannot receive one-time codes, so it is
+#                         exempt from Fineract staff 2FA. Grant this to NO other user or role.
+#   READ_m_member_profile read the member-profile datatable (referral-source analytics, member
+#                         card). Granted only once the datatable exists (deploy/finance/zera).
+# Works with Fineract two-factor on: the admin signs in with an e-mailed one-time code.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; source ./.env; set +a
-tenant="${FINERACT_TENANT_ID:-default}"
+# shellcheck source=lib-fineract.sh
+source ./scripts/lib-fineract.sh
+fx_init
+tenant="$FX_TENANT"
 gw_user="${GATEWAY_FINERACT_USER:-mobile-gateway}"
 role_name="Mobile Gateway"
-perms=(READ_CLIENT READ_SAVINGSACCOUNT READ_LOAN CREATE_ACCOUNTTRANSFER READ_ACCOUNTTRANSFER)
+perms=(READ_CLIENT READ_SAVINGSACCOUNT READ_LOAN CREATE_ACCOUNTTRANSFER READ_ACCOUNTTRANSFER BYPASS_TWOFACTOR)
+optional_perms=(READ_m_member_profile)
 
-base="https://${DESK_DOMAIN}:${HTTPS_PORT:-443}/fineract-provider/api/v1"
-curl_tls=(--resolve "${DESK_DOMAIN}:${HTTPS_PORT:-443}:127.0.0.1")
-if [[ "${CADDY_TLS:-internal}" == internal ]]; then
-  ca="$(mktemp)"; trap 'rm -f "$ca"' EXIT
-  docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt < /dev/null > "$ca"
-  curl_tls+=(--cacert "$ca")
-fi
+base="$FX_BASE"
+curl_tls=("${FX_TLS[@]}")
 call() { # auth method path [json-body] -> prints body; returns 1 on non-2xx (body on stderr)
-  local out code
-  out="$(mktemp)"
-  code="$(curl -sS "${curl_tls[@]}" -o "$out" -w '%{http_code}' -X "$2" \
-    -H "Fineract-Platform-TenantId: $tenant" -H 'Content-Type: application/json' \
-    ${1:+-H "Authorization: Basic $1"} ${4:+--data "$4"} "$base$3")"
-  if [[ "$code" != 2* ]]; then cat "$out" >&2; rm -f "$out"; return 1; fi
-  cat "$out"; rm -f "$out"
+  # The admin's 2FA token only belongs to the admin's own key; never send it with another user's.
+  if [[ "$1" == "${auth:-}" ]]; then fx_call "$@"; else FX_TFA="" fx_call "$@"; fi
 }
-json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
-b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+json() { fx_json "$1"; }
+b64() { fx_b64 "$1"; }
 random_password() {
   python3 -c 'import secrets,string
 s=string.ascii_letters+string.digits+"!#%*+-=?@^_"
@@ -41,9 +41,15 @@ while True:
 }
 
 read -rp "Admin username: " admin
-read -rsp "Password for $admin: " admin_pass; echo
-auth="$(b64 "$admin:$admin_pass")"
+fx_login "$admin" || exit 1
+auth="$FX_AUTH"
+trap 'fx_logout; rm -f "${FX_CA:-}"' EXIT
 call "$auth" GET /users > /dev/null || { echo "Login failed." >&2; exit 1; }
+
+known_perms="$(call "$auth" GET /permissions | json "' '.join(p['code'] for p in d)")"
+for p in "${optional_perms[@]}"; do
+  if [[ " $known_perms " == *" $p "* ]]; then perms+=("$p"); else echo "• $p not granted (permission does not exist yet)"; fi
+done
 
 role_id="$(call "$auth" GET /roles | json "next((r['id'] for r in d if r['name']=='$role_name'), '')")"
 if [[ -z "$role_id" ]]; then
