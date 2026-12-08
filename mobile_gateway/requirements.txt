@@ -1,3 +1,9 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.2
 httpx==0.28.1
+# Statements, receipts and exports (WS-G; WS-C/WS-D use the same reportlab pin)
+reportlab==4.2.5
+openpyxl==3.1.5
+# FCM HTTP v1: service-account JWT (RS256) for the OAuth token exchange
+PyJWT==2.10.1
+cryptography==44.0.2
