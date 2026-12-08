@@ -56,7 +56,10 @@ async def lifespan(_: FastAPI):
         configure(Store(s.db_path),
                   Fineract(s.fineract_url, s.fineract_tenant, s.fineract_user, s.fineract_password,
                            verify_tls=s.fineract_verify_tls))
+    from .jobs import start_jobs, stop_jobs
+    start_jobs()
     yield
+    await stop_jobs()
     if _state.get("alerts") is not None:
         await _state["alerts"].close()
     await _state["fineract"].close()
@@ -799,12 +802,27 @@ async def deposit_status(deposit_id: str, ctx: MemberContext = Depends(member_ct
 
 # ---------------------------------------------------------------- staff (Desk) endpoints
 
-async def staff_user(x_staff_authorization: str = Header(default="")) -> str:
+async def staff_identity(x_staff_authorization: str) -> tuple[str, set[str]]:
+    """Check a Desk login against Fineract; return (username, permissions) or raise 401."""
     key = x_staff_authorization[6:] if x_staff_authorization.lower().startswith("basic ") else ""
     found = await core().staff_permissions(key) if key else None
     if not found:
         raise ApiError(401, "staff_auth", "Sign in to Desk again.")
-    username, perms = found
+    return found
+
+
+def staff_with(*permissions: str, message: str = "Your role cannot do this."):
+    """Dependency factory: the Desk user must hold ALL_FUNCTIONS or any of `permissions`."""
+    async def dep(x_staff_authorization: str = Header(default="")) -> str:
+        username, perms = await staff_identity(x_staff_authorization)
+        if "ALL_FUNCTIONS" not in perms and not perms.intersection(permissions):
+            raise ApiError(403, "staff_forbidden", message)
+        return username
+    return dep
+
+
+async def staff_user(x_staff_authorization: str = Header(default="")) -> str:
+    username, perms = await staff_identity(x_staff_authorization)
     if "ALL_FUNCTIONS" not in perms and get_settings().staff_permission not in perms:
         raise ApiError(403, "staff_forbidden", "Your role cannot manage mobile banking.")
     return username
@@ -878,3 +896,11 @@ async def admin_unlock(client_id: int, request: Request, staff: str = Depends(st
     st.audit(f"staff:{staff}", "unlocked", client_id, None, client_ip(request))
     alert("pin", client_id, f"pin:unlocked:{client_id}:{now()}")
     return member_status(client_id)
+
+
+# ---------------------------------------------------------------- feature modules
+# Each app/routers/<name>.py exposing `router` (and optionally SCHEMA / jobs) is mounted here.
+# Imported last so the modules can use the helpers above.
+from .routers import mount_all  # noqa: E402
+
+mount_all(app)

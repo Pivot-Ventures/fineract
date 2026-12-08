@@ -219,6 +219,7 @@ services:
     volumes:
       - ./caddy:/etc/caddy:ro
       - ../../desk:/srv/desk:ro
+      - ./member-web:/srv/member:ro   # flutter build web output (mobile_flutter/scripts/build-web.sh)
       - caddy_data:/data
       - caddy_config:/config
     networks: [backend, edge]

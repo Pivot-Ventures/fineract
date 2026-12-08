@@ -116,6 +116,14 @@ class Store:
         self.path = path
         with self.conn() as c:
             c.executescript(SCHEMA)
+        from .routers import module_schemas
+        for schema in module_schemas():
+            self.ensure(schema)
+
+    def ensure(self, schema: str):
+        """Create a feature module's tables (idempotent: use CREATE ... IF NOT EXISTS)."""
+        with self.conn() as c:
+            c.executescript(schema)
 
     @contextmanager
     def conn(self):
