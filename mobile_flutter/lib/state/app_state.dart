@@ -1,41 +1,86 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/gateway_api.dart';
+import '../auth/biometric.dart';
 import '../models/models.dart';
 
+// Storage keys keep their historic `pivosacc_` prefix so existing installs stay signed up.
 const _kDeviceKey = 'pivosacc_device_key';
 const _kMemberNo = 'pivosacc_member_no';
 const _kFirstName = 'pivosacc_first_name';
+const _kApplicationId = 'zcs_application_id';
 
 /// Where the app is in its sign-in lifecycle.
-enum AuthPhase { booting, needsActivation, locked, unlocked }
+enum AuthPhase {
+  booting,
+
+  /// Nothing registered on this device: welcome screen (register / activate / sign in).
+  needsActivation,
+
+  /// Registered; PIN (or biometrics) needed.
+  locked,
+
+  /// Signed in as an active member.
+  unlocked,
+
+  /// Signed in as an applicant (application submitted, not yet active): status + joining fee only.
+  applicant,
+}
+
+/// Member statuses from the platform contract (docs/zera/PLATFORM.md, member lifecycle).
+const applicantStatuses = {'applied', 'otp_verified', 'submitted', 'verified', 'pending'};
 
 /// App state. The session token lives in memory only: closing the app, going idle or leaving it in
 /// the background locks it, and the member enters their PIN again — like any banking app.
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  AppState({
+    FlutterSecureStorage? storage,
+    GatewayApi? api,
+    BiometricAuthenticator? biometrics,
+    this.demo = false,
+  })  : _storage = storage ?? const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)),
+        api = api ?? GatewayApi() {
+    vault = BiometricVault(_storage, biometrics ?? LocalAuthBiometrics());
+  }
 
   final FlutterSecureStorage _storage;
-  final GatewayApi api = GatewayApi();
+  final GatewayApi api;
+  late final BiometricVault vault;
+
+  /// Running against the in-app fake backend (--dart-define=DEMO=true).
+  final bool demo;
+
+  /// Called when the app locks, so pushed screens are closed (see main.dart).
+  VoidCallback? onLocked;
 
   AuthPhase phase = AuthPhase.booting;
   String? memberNo;
   String? firstName;
+
+  /// Set while the member's own application is not yet approved.
+  String? applicationId;
+
+  /// `active`, `suspended`, or one of [applicantStatuses]; null until known.
+  String? memberStatus;
   Session? session;
   MemberBundle? bundle;
   bool loading = false;
   String? error;
+  bool biometricEnabled = false;
+
   /// Message shown on the PIN screen after an automatic lock.
   String? lockReason;
 
-  static const _idleLock = Duration(minutes: 3);
-  static const _backgroundLock = Duration(seconds: 60);
+  // Web sessions are shorter: the browser binding is weaker than a phone keystore.
+  static Duration get idleLock => kIsWeb ? const Duration(minutes: 2) : const Duration(minutes: 3);
+  static Duration get backgroundLock => kIsWeb ? const Duration(seconds: 30) : const Duration(seconds: 60);
   Timer? _idleTimer;
   DateTime? _backgroundedAt;
 
-  bool get isLoggedIn => phase == AuthPhase.unlocked;
+  bool get isLoggedIn => phase == AuthPhase.unlocked || phase == AuthPhase.applicant;
+  bool get hasRegistration => memberNo != null || applicationId != null;
 
   Future<void> init() async {
     WidgetsBinding.instance.addObserver(this);
@@ -44,16 +89,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       key = await _storage.read(key: _kDeviceKey);
       memberNo = await _storage.read(key: _kMemberNo);
       firstName = await _storage.read(key: _kFirstName);
+      applicationId = await _storage.read(key: _kApplicationId);
+      biometricEnabled = await vault.isEnabled();
     } catch (_) {
       // Keystore unreadable (e.g. restored backup on a new phone): start over with activation.
       await _storage.deleteAll();
     }
     if (key == null) {
+      // On the web this lives in browser storage (WebCrypto-wrapped by flutter_secure_storage):
+      // weaker than a phone keystore, hence the shorter web session timeouts above.
       key = GatewayApi.newDeviceKey();
       await _storage.write(key: _kDeviceKey, value: key);
     }
     api.deviceKey = key;
-    phase = memberNo == null ? AuthPhase.needsActivation : AuthPhase.locked;
+    phase = hasRegistration ? AuthPhase.locked : AuthPhase.needsActivation;
     notifyListeners();
   }
 
@@ -61,9 +110,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Call on any user interaction to postpone the idle lock.
   void touch() {
-    if (phase != AuthPhase.unlocked) return;
+    if (!isLoggedIn) return;
     _idleTimer?.cancel();
-    _idleTimer = Timer(_idleLock, () => lock(reason: 'Locked after 3 minutes without activity.'));
+    _idleTimer = Timer(idleLock, () => lock(reason: 'Locked after ${idleLock.inMinutes} minutes without activity.'));
   }
 
   @override
@@ -73,14 +122,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       final away = _backgroundedAt;
       _backgroundedAt = null;
-      if (away != null && DateTime.now().difference(away) > _backgroundLock) {
+      if (away != null && DateTime.now().difference(away) > backgroundLock) {
         lock(reason: 'Locked while the app was in the background.');
       }
     }
   }
 
   void lock({String? reason}) {
-    if (phase != AuthPhase.unlocked) return;
+    if (!isLoggedIn) return;
     final t = api.token;
     if (t != null) api.logout().catchError((_) {});
     api.token = null;
@@ -89,6 +138,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     bundle = null;
     lockReason = reason;
     phase = AuthPhase.locked;
+    onLocked?.call();
     notifyListeners();
   }
 
@@ -100,41 +150,140 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       code: code,
       pin: pin,
       deviceKey: api.deviceKey!,
-      deviceName: 'Android phone',
+      deviceName: deviceName,
     );
     final no = '${res['memberNo'] ?? memberNo}';
     await _storage.write(key: _kMemberNo, value: no);
     await _storage.write(key: _kFirstName, value: '${res['firstName'] ?? ''}');
     this.memberNo = no;
     firstName = '${res['firstName'] ?? ''}';
-    await _unlocked('${res['token']}');
+    await _signedIn('${res['token']}', 'active');
+  }
+
+  static String get deviceName {
+    if (kIsWeb) return 'Web browser';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => 'iPhone',
+      TargetPlatform.android => 'Android phone',
+      _ => 'Device',
+    };
+  }
+
+  /// Self-registration finished (POST /v1/register/{id}/submit). The PIN chosen there is this
+  /// device's PIN; a returned token signs the applicant straight in.
+  Future<void> registrationSubmitted({
+    required String applicationId,
+    required String status,
+    String? memberNo,
+    String? token,
+    String? firstName,
+  }) async {
+    this.applicationId = applicationId;
+    await _storage.write(key: _kApplicationId, value: applicationId);
+    if (memberNo != null && memberNo.isNotEmpty) {
+      this.memberNo = memberNo;
+      await _storage.write(key: _kMemberNo, value: memberNo);
+    }
+    if (firstName != null) {
+      this.firstName = firstName;
+      await _storage.write(key: _kFirstName, value: firstName);
+    }
+    if (token != null && token.isNotEmpty) {
+      await _signedIn(token, status);
+    } else {
+      memberStatus = status;
+      phase = AuthPhase.locked;
+      notifyListeners();
+    }
   }
 
   Future<void> unlock(String pin) async {
-    final res = await api.login(memberNo: memberNo!, pin: pin, deviceKey: api.deviceKey!);
-    await _unlocked('${res['token']}');
+    final res = await api.login(
+      memberNo: memberNo,
+      applicationId: memberNo == null ? applicationId : null,
+      pin: pin,
+      deviceKey: api.deviceKey!,
+    );
+    final no = res['memberNo']?.toString();
+    if (no != null && no.isNotEmpty && no != memberNo) {
+      memberNo = no;
+      await _storage.write(key: _kMemberNo, value: no);
+    }
+    await _signedIn('${res['token']}', res['memberStatus']?.toString() ?? 'active');
   }
 
-  Future<void> _unlocked(String token) async {
+  /// Biometric sign-in: the prompt releases the stored secret, then a normal PIN sign-in.
+  /// Returns false when the member cancelled. A rejected secret switches biometrics off.
+  Future<bool> unlockWithBiometrics() async {
+    final secret = await vault.unlock(reason: 'Sign in to ${memberNo ?? 'your account'}');
+    if (secret == null) {
+      biometricEnabled = await vault.isEnabled();
+      notifyListeners();
+      return false;
+    }
+    try {
+      await unlock(secret);
+      return true;
+    } on ApiException catch (e) {
+      if (e.code == 'wrong_pin' || e.code == 'bad_pin' || e.status == 401) {
+        await vault.disable();
+        biometricEnabled = false;
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> shouldOfferBiometrics() => vault.shouldOffer();
+
+  Future<bool> enableBiometrics(String pin) async {
+    final ok = await vault.enable(pin);
+    biometricEnabled = await vault.isEnabled();
+    notifyListeners();
+    return ok;
+  }
+
+  Future<void> declineBiometrics() => vault.decline();
+
+  Future<void> disableBiometrics() async {
+    await vault.disable();
+    biometricEnabled = false;
+    notifyListeners();
+  }
+
+  Future<void> changePin(String currentPin, String newPin) async {
+    await api.changePin(currentPin, newPin);
+    await vault.updateSecret(newPin);
+  }
+
+  Future<void> _signedIn(String token, String status) async {
     api.token = token;
     lockReason = null;
-    phase = AuthPhase.unlocked;
+    memberStatus = status;
+    phase = applicantStatuses.contains(status) ? AuthPhase.applicant : AuthPhase.unlocked;
     touch();
-    await refreshBundle();
+    notifyListeners();
+    if (phase == AuthPhase.unlocked) await refreshBundle();
   }
 
-  /// Forget this phone's registration locally (after the gateway rejected the device or the
-  /// member chose to unlink it). A new activation code from the branch is needed.
+  /// Forget this device's registration locally (after the gateway rejected the device or the
+  /// member chose to unlink it). A new activation code is needed.
   Future<void> forgetDevice() async {
     api.token = null;
     _idleTimer?.cancel();
     await _storage.delete(key: _kMemberNo);
     await _storage.delete(key: _kFirstName);
+    await _storage.delete(key: _kApplicationId);
+    await vault.disable();
+    biometricEnabled = false;
     memberNo = null;
     firstName = null;
+    applicationId = null;
+    memberStatus = null;
     session = null;
     bundle = null;
     phase = AuthPhase.needsActivation;
+    onLocked?.call();
     notifyListeners();
   }
 
@@ -148,7 +297,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Handle an API error from any screen: an ended session locks the app.
   bool handleSessionError(Object e) {
-    if (e is ApiException && (e.sessionEnded || e.locked)) {
+    if (e is ApiException && (e.sessionEnded || (e.locked && e.code != 'inactive'))) {
       lock(reason: e.message);
       return true;
     }
@@ -156,7 +305,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> refreshBundle() async {
-    if (!isLoggedIn) return;
+    if (phase != AuthPhase.unlocked) return;
     loading = true;
     error = null;
     notifyListeners();
@@ -164,12 +313,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final (s, b) = await api.me();
       session = s;
       bundle = b;
+      if (s.firstName.isNotEmpty && s.firstName != firstName) {
+        firstName = s.firstName;
+        await _storage.write(key: _kFirstName, value: s.firstName);
+      }
     } catch (e) {
-      if (!handleSessionError(e)) error = e.toString();
+      if (e is ApiException && e.code == 'inactive') {
+        // Fineract client not active yet: the member is still an applicant.
+        memberStatus = 'submitted';
+        phase = AuthPhase.applicant;
+      } else if (!handleSessionError(e)) {
+        error = e.toString();
+      }
     } finally {
       loading = false;
       notifyListeners();
     }
+  }
+
+  /// The applicant's application was approved while signed in: switch to the member app.
+  Future<void> becameActive({String? memberNo}) async {
+    if (memberNo != null && memberNo.isNotEmpty) {
+      this.memberNo = memberNo;
+      await _storage.write(key: _kMemberNo, value: memberNo);
+    }
+    memberStatus = 'active';
+    phase = AuthPhase.unlocked;
+    notifyListeners();
+    await refreshBundle();
   }
 
   @override

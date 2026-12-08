@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'brand/brand.dart';
 
 class PivoColors {
-  static const accent = Color(0xFF21409A);
-  static const accent600 = Color(0xFF1B3480);
-  static const accent900 = Color(0xFF0B1633);
-  static const accent100 = Color(0xFFE9EDF8);
-  static const accent50 = Color(0xFFF3F5FB);
+  // Brand tokens: swap per white-label build in lib/brand/brand.dart.
+  static Color get accent => Brand.current.colors.accent;
+  static Color get accent600 => Brand.current.colors.accent600;
+  static Color get accent900 => Brand.current.colors.accent900;
+  static Color get accent100 => Brand.current.colors.accent100;
+  static Color get accent50 => Brand.current.colors.accent50;
+  static Color get highlight => Brand.current.colors.highlight;
+  static Color get onDarkLink => Brand.current.colors.onDarkLink;
   static const ochre = Color(0xFF9E661F);
   static const ochreSoft = Color(0xFFFBF1DF);
   static const good = Color(0xFF2E6B4F);
@@ -24,7 +28,7 @@ class PivoColors {
   static const school = Color(0xFF1A8A7A);
 
   // Dock / nav semantic colors (Option B — always colored)
-  static const navHome = Color(0xFF21409A);
+  static Color get navHome => Brand.current.colors.accent;
   static const navHomeMuted = Color(0xFF788CB4);
   static const navTransfer = Color(0xFF0D9488);
   static const navTransferMuted = Color(0xFF6BB5AE);
@@ -37,7 +41,8 @@ class PivoColors {
 }
 
 
-ThemeData buildPivosaccTheme() {
+/// Material theme for the running brand.
+ThemeData buildAppTheme() {
   final base = ColorScheme.fromSeed(
     seedColor: PivoColors.accent,
     brightness: Brightness.light,
@@ -59,7 +64,7 @@ ThemeData buildPivosaccTheme() {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: const TextStyle(
+      titleTextStyle: TextStyle(
         fontSize: 17,
         fontWeight: FontWeight.w700,
         color: PivoColors.accent900,
@@ -108,7 +113,7 @@ ThemeData buildPivosaccTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: PivoColors.accent, width: 1.6),
+        borderSide: BorderSide(color: PivoColors.accent, width: 1.6),
       ),
       labelStyle: const TextStyle(color: PivoColors.muted, fontSize: 13),
     ),
@@ -161,3 +166,6 @@ ThemeData withdrawTheme(ThemeData base) => base.copyWith(
         ),
       ),
     );
+
+@Deprecated('Use buildAppTheme')
+ThemeData buildPivosaccTheme() => buildAppTheme();
