@@ -54,6 +54,18 @@ def provider(channel: str) -> Provider:
     return _providers[channel]
 
 
+def adapters() -> dict[str, Provider]:
+    """Reconciliation's provider pulls: {channel: adapter} for every enabled channel that builds.
+    A channel whose configuration is incomplete (or refused by PAYMENTS_REQUIRE_LIVE) is skipped."""
+    out: dict[str, Provider] = {}
+    for ch in enabled_channels():
+        try:
+            out[ch] = provider(ch)
+        except Exception:  # noqa: BLE001 - a misconfigured channel must not stop the others
+            continue
+    return out
+
+
 def set_provider(channel: str, p: Provider) -> None:
     """Tests and demos: replace the adapter for a channel."""
     _providers[channel] = p

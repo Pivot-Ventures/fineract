@@ -157,10 +157,10 @@ def add_intent(st, id, *, amount, channel, status="posted", reference=None, prov
     created = created or ts()
     with st.conn() as c:
         c.execute("""INSERT INTO payments_intents (id, client_id, purpose, target_type, target_id, amount, currency, channel,
-                     payer_ref, provider, provider_ref, reference, status, fineract_txn_id, idempotency_key, created_at,
-                     updated_at, posted_at) VALUES (?,?,?,?,?,?, 'UGX', ?,?,?,?,?,?,?,?,?,?,?)""",
+                     payer_ref, provider, provider_ref, reference, status, fineract_txn_id, idempotency_key, expires_at,
+                     created_at, updated_at, posted_at) VALUES (?,?,?,?,?,?, 'UGX', ?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (id, client_id, purpose, target_type, target_id, amount, channel, payer, channel, provider_ref,
-                   reference or f"ZCS-{id[-6:].upper()}", status, txn, f"k-{id}", created, created,
+                   reference or f"ZCS-{id[-6:].upper()}", status, txn, f"k-{id}", created + 3600, created, created,
                    (posted or created) if status == "posted" else None))
 
 

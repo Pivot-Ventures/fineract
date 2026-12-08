@@ -364,13 +364,20 @@ def test_member_savings_summary_interest(env):
     assert body["thisMonth"] == {"month": "2026-12", "deposited": 5000.0, "minimum": 20000, "met": False, "applies": True}
 
 
+def _intent(conn, id, client_id, purpose, amount, channel, status, created, posted=None):
+    """Insert a row into the real payments_intents table (schema owned by app.payments.posting)."""
+    conn.execute("""INSERT INTO payments_intents (id, client_id, purpose, target_type, target_id, amount, currency, channel,
+                    provider, reference, status, idempotency_key, expires_at, created_at, updated_at, posted_at)
+                    VALUES (?,?,?,?,?,?, 'UGX', ?,?,?,?,?,?,?,?,?)""",
+                 (id, client_id, purpose, "share" if purpose == "share_purchase" else "charge", 1, amount, channel,
+                  channel, f"ZCS-{id.upper():0>6}", status, f"k-{id}", created + 3600, created, created, posted))
+
+
 def test_pending_payments_read_from_payments_intents(env):
     c, _, _ = env
     with main.store().conn() as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS payments_intents (id TEXT PRIMARY KEY, client_id INTEGER, purpose TEXT,
-                        amount INTEGER, channel TEXT, status TEXT, created_at INTEGER, updated_at INTEGER, posted_at INTEGER)""")
-        conn.execute("INSERT INTO payments_intents VALUES ('pi_1', 1, 'share_purchase', 50000, 'mtn', 'pending', 1, 1, NULL)")
-        conn.execute("INSERT INTO payments_intents VALUES ('pi_2', 2, 'share_purchase', 50000, 'mtn', 'pending', 1, 1, NULL)")
+        _intent(conn, "pi_1", 1, "share_purchase", 50000, "mtn", "pending", 1)
+        _intent(conn, "pi_2", 2, "share_purchase", 50000, "mtn", "pending", 1)
     body = c.get("/v1/shares", headers=member(1)).json()
     assert [p["id"] for p in body["pendingPayments"]] == ["pi_1"]
 
@@ -529,15 +536,13 @@ def test_finance_summary_from_ledger(env):
     assert {k: cats["member_savings"][k] for k in ("credits", "debits", "net")} == {"credits": 25000, "debits": 5000, "net": 20000}
     assert cats["member_savings"]["trend"][rep["months"].index("2026-11")] == 20000
     assert cats["share_capital"]["credits"] == 100000
-    assert rep["interestExpense"] == 400 and not rep["gatewayAvailable"]
+    assert rep["interestExpense"] == 400 and rep["gatewayAvailable"]  # payments_intents always exists once Payments is mounted
     assert "3120" in rep["missingGlCodes"]
     with main.store().conn() as conn:
-        conn.execute("""CREATE TABLE payments_intents (id TEXT PRIMARY KEY, client_id INTEGER, purpose TEXT, amount INTEGER,
-                        channel TEXT, status TEXT, created_at INTEGER, updated_at INTEGER, posted_at INTEGER)""")
         ts = int(datetime(2026, 11, 3, 10, tzinfo=ZoneInfo("Africa/Kampala")).timestamp())
-        conn.execute("INSERT INTO payments_intents VALUES ('a', 2, 'joining_fee', 50000, 'mtn', 'posted', ?, ?, ?)", (ts, ts, ts))
-        conn.execute("INSERT INTO payments_intents VALUES ('b', 2, 'annual_subscription', 20000, 'airtel', 'posted', ?, ?, ?)", (ts, ts, ts))
-        conn.execute("INSERT INTO payments_intents VALUES ('c', 2, 'joining_fee', 9999, 'mtn', 'failed', ?, ?, ?)", (ts, ts, ts))
+        _intent(conn, "a", 2, "joining_fee", 50000, "mtn", "posted", ts, ts)
+        _intent(conn, "b", 2, "annual_subscription", 20000, "airtel", "posted", ts, ts)
+        _intent(conn, "c", 2, "joining_fee", 9999, "mtn", "failed", ts, ts)
     rep = c.get("/v1/admin/finance/summary?from=2026-01-01&to=2026-12-08", headers=CLERK).json()
     cats = {x["key"]: x for x in rep["categories"]}
     assert cats["joining_fee"]["channels"] == {"mtn": 50000} and cats["joining_fee"]["unexplained"] == 0

@@ -36,9 +36,10 @@ def add_intents():
         for i, (pid, cid, purpose, status, rcp, ref, payer) in enumerate(rows):
             c.execute("INSERT INTO payments_intents (id, client_id, purpose, target_type, target_id, amount, currency, "
                       "channel, payer_ref, provider, provider_ref, reference, status, fineract_txn_id, receipt_no, "
-                      "created_at, updated_at, posted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "idempotency_key, expires_at, created_at, updated_at, posted_at) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (pid, cid, purpose, "share", 11, 50000, "UGX", "mtn", payer, "mtn", f"MP{i}", ref, status,
-                       900 + i if status == "posted" else None, rcp, 1765000000, 1765000000,
+                       900 + i if status == "posted" else None, rcp, f"k-{pid}", 1765003600, 1765000000, 1765000000,
                        1765000500 if status == "posted" else None))
 
 

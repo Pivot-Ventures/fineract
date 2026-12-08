@@ -333,11 +333,11 @@ def create_manual_intent(line, *, client_id: int, purpose: str, target_type: str
             try:
                 c.execute(
                     """INSERT INTO payments_intents (id, client_id, purpose, target_type, target_id, amount, currency,
-                       channel, payer_ref, provider, provider_ref, reference, status, idempotency_key, created_at,
-                       updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'succeeded', ?, ?, ?)""",
+                       channel, payer_ref, provider, provider_ref, reference, status, idempotency_key, expires_at,
+                       created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'succeeded', ?, ?, ?, ?)""",
                     (intent_id, client_id, purpose, target_type, target_id, int(line["amount"]), line["currency"],
                      line["channel"], line["payer_masked"], line["provider"], f"recon-{line['id']}-{proposal_id}",
-                     reference, key, t, t))
+                     reference, key, t, t, t))
                 return intent_id
             except sqlite3.IntegrityError as exc:
                 if "reference" in str(exc) or "payments_intents.id" in str(exc):

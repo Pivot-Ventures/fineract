@@ -581,7 +581,7 @@ def parse_camt053(text: str, provider: str = "bank", channel: str = "bank",
 def from_api_rows(rows, provider: str, channel: str, tz: str = "Africa/Kampala") -> tuple[list[Line], list[dict]]:
     """Normalise rows from a payment adapter's list_transactions(from, to). Keys accepted (any of):
     provider_ref|id|transaction_id|reference, amount, currency, status, direction (credit|debit),
-    timestamp|date|created_at, payer|msisdn|phone|email, narration|description|message."""
+    timestamp|occurred_at|date|created_at, payer|msisdn|phone|email, narration|description|message."""
     out, errors = [], []
     for i, r in enumerate(rows or [], start=1):
         if not isinstance(r, dict):
@@ -592,7 +592,7 @@ def from_api_rows(rows, provider: str, channel: str, tz: str = "Africa/Kampala")
                 continue
             amount = parse_amount(r.get("amount"))
             direction = str(r.get("direction") or ("debit" if amount < 0 else "credit")).lower()
-            when = r.get("timestamp") or r.get("date") or r.get("created_at") or r.get("value_date")
+            when = r.get("timestamp") or r.get("occurred_at") or r.get("date") or r.get("created_at") or r.get("value_date")
             if isinstance(when, (int, float)):
                 dt = datetime.fromtimestamp(int(when), ZoneInfo(tz))
                 value_date, ts = dt.strftime("%Y-%m-%d"), int(when)
