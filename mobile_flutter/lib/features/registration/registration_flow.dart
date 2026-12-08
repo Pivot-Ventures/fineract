@@ -109,7 +109,7 @@ class RegistrationFlowState extends State<RegistrationFlow> {
     try {
       await body();
     } on ApiException catch (e) {
-      if ((e.status == 401 || e.code == 'token_expired') && d.applicationId != null && step.index > RegStep.otp.index) {
+      if (e.code == 'registration_expired' && d.applicationId != null && step.index > RegStep.otp.index) {
         // Registration token expired: verify the phone again, then continue where they were.
         _resumeAfterOtp = step;
         await _resendCode(silent: true);
@@ -127,9 +127,19 @@ class RegistrationFlowState extends State<RegistrationFlow> {
 
   RegStep? _resumeAfterOtp;
 
+  /// A new code for the same application (keeps the details and documents already sent).
   Future<void> _resendCode({bool silent = false}) async {
-    final id = await _api.registerStart(phone: d.phone, email: d.email, channel: d.channel);
-    d.applicationId = id;
+    final id = d.applicationId;
+    if (id == null) {
+      d.applicationId = await _api.registerStart(phone: e164(d.phone), email: d.email, channel: d.channel);
+    } else {
+      try {
+        await _api.registerResend(id, channel: d.channel);
+      } on ApiException catch (e) {
+        // A code sent moments ago is still valid; anything else is shown to the applicant.
+        if (e.code != 'resend_too_soon' || !silent) rethrow;
+      }
+    }
     await _store.save(d);
     if (!silent && mounted) showToast(context, 'We sent a new code.');
   }
@@ -143,7 +153,7 @@ class RegistrationFlowState extends State<RegistrationFlow> {
           ..channel = channel
           ..details.phone = phone
           ..details.email = email.isEmpty ? d.details.email : email;
-        d.applicationId = await _api.registerStart(phone: phone, email: email, channel: channel);
+        d.applicationId = await _api.registerStart(phone: e164(phone), email: email, channel: channel);
         await _go(RegStep.otp);
       });
 
@@ -172,13 +182,13 @@ class RegistrationFlowState extends State<RegistrationFlow> {
   Future<void> submitPin(String pin) => _run(() async {
         final state = context.read<AppState>();
         final res = await _api.registerSubmit(d.applicationId!, d.token!,
-            termsVersion: scheme.termsVersion, pin: pin, deviceKey: state.api.deviceKey!);
+            termsVersion: scheme.termsVersion, pin: pin, deviceKey: state.api.deviceKey!, deviceName: AppState.deviceName);
         final appId = d.applicationId!;
         await _store.clear();
         await state.registrationSubmitted(
           applicationId: appId,
           status: jStr(res['status'], 'submitted'),
-          memberNo: jStrOrNull(res['memberNo']),
+          memberNo: jStrOrNull(res['membershipNumber']),
           token: jStrOrNull(res['token']),
           firstName: d.details.firstName,
         );

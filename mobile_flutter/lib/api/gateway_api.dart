@@ -39,6 +39,10 @@ class ApiException implements Exception {
   bool get sessionEnded => code == 'session_expired';
   bool get locked => status == 423;
 
+  /// HTTP 423 `suspended`: the Scheme suspended this membership. Every member call and sign-in
+  /// is refused until staff reactivate it.
+  bool get suspended => code == 'suspended';
+
   /// The gateway does not offer this endpoint (module not deployed yet).
   bool get notAvailable => status == 404 || status == 501 || status == 503;
 
@@ -111,13 +115,19 @@ class GatewayApi {
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return data;
     final map = data is Map ? data : const {};
-    // FastAPI validation errors come as {"detail": [...]}.
-    final fallback = res.statusCode == 404
+    // Gateway errors are {"code", "message"}; FastAPI body validation errors are {"detail": [...]}.
+    var fallback = res.statusCode == 404
         ? 'This service is not available yet.'
         : 'Something went wrong (HTTP ${res.statusCode}). Try again.';
+    final detail = map['detail'];
+    if (map['message'] == null && detail is List && detail.isNotEmpty && detail.first is Map) {
+      final loc = (detail.first as Map)['loc'];
+      final field = loc is List && loc.isNotEmpty ? '${loc.last}' : '';
+      fallback = field.isEmpty ? 'Check the details you entered.' : 'Check the details you entered ($field).';
+    }
     throw ApiException(
       (map['message'] ?? fallback).toString(),
-      code: (map['code'] ?? '').toString(),
+      code: (map['code'] ?? (detail is List ? 'invalid' : '')).toString(),
       status: res.statusCode,
       details: map,
     );
@@ -126,9 +136,10 @@ class GatewayApi {
   /// JSON request. Feature modules (lib/features/*/x_api.dart) build on this.
   /// [bearer] overrides the session token (registration uses its own short-lived token).
   Future<dynamic> request(String method, String path,
-      {Object? body, Map<String, Object?>? query, String? bearer}) async {
+      {Object? body, Map<String, Object?>? query, String? bearer, Map<String, String>? headers}) async {
     final req = http.Request(method, _uri(path, query));
     req.headers.addAll(_headers(bearer: bearer, json: body != null));
+    if (headers != null) req.headers.addAll(headers);
     if (body != null) req.body = jsonEncode(body);
     return _decode(await _run(() => _client.send(req)));
   }
@@ -143,14 +154,16 @@ class GatewayApi {
     throw ApiException('Download failed (HTTP ${res.statusCode}).', status: res.statusCode);
   }
 
-  /// Multipart upload: text [fields] plus one `file` part.
-  Future<dynamic> upload(String path,
-      {required Map<String, String> fields, required UploadFile file, String? bearer}) async {
+  /// Multipart upload of documents. The gateway names each file part by its document kind
+  /// (`id_front`, `id_back`, `passport`, `selfie`, `other`), so [files] maps kind → file.
+  Future<dynamic> upload(String path, {required Map<String, UploadFile> files, Map<String, String>? headers}) async {
     final req = http.MultipartRequest('POST', _uri(path, null));
-    req.headers.addAll(_headers(bearer: bearer));
-    req.fields.addAll(fields);
-    req.files.add(http.MultipartFile.fromBytes('file', file.bytes,
-        filename: file.filename, contentType: MediaType.parse(file.contentType)));
+    req.headers.addAll(_headers());
+    if (headers != null) req.headers.addAll(headers);
+    for (final e in files.entries) {
+      req.files.add(http.MultipartFile.fromBytes(e.key, e.value.bytes,
+          filename: e.value.filename, contentType: MediaType.parse(e.value.contentType)));
+    }
     return _decode(await _run(() => _client.send(req)));
   }
 
@@ -184,17 +197,11 @@ class GatewayApi {
         'deviceName': deviceName,
       }) as Map;
 
-  /// PIN sign-in on the registered device. Members use their member number; applicants whose
-  /// application is submitted but not yet approved sign in with their application id instead
-  /// (ASSUMPTION for WS-A: same endpoint, `applicationId` in place of `memberNo`; the answer
-  /// carries `memberStatus` when the account is not `active`).
-  Future<Map> login({String? memberNo, String? applicationId, required String pin, required String deviceKey}) async =>
-      await _send('POST', '/v1/auth/login', {
-        'memberNo': ?memberNo,
-        if (memberNo == null && applicationId != null) 'applicationId': applicationId,
-        'pin': pin,
-        'deviceKey': deviceKey,
-      }) as Map;
+  /// Member PIN sign-in on the registered device: POST /v1/auth/login → {token, idleSeconds}.
+  /// Applicants (not yet approved) use POST /v1/register/login instead (registration_api.dart).
+  /// 423 `suspended` / `inactive` / `locked` when the membership or mobile banking is not usable.
+  Future<Map> login({required String memberNo, required String pin, required String deviceKey}) async =>
+      await _send('POST', '/v1/auth/login', {'memberNo': memberNo, 'pin': pin, 'deviceKey': deviceKey}) as Map;
 
   Future<void> logout() => _send('POST', '/v1/auth/logout');
 

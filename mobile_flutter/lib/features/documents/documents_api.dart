@@ -2,13 +2,13 @@ import 'dart:typed_data';
 import '../../api/gateway_api.dart';
 import '../../models/json.dart';
 
-/// Account types accepted by GET /v1/statements.pdf (WS-G).
-/// ASSUMPTION: savings | shares | child_savings | institution_savings.
+/// Statement kinds. GET /v1/statements.pdf takes accountType savings | share | loan for the
+/// member's own accounts; [institution] uses GET /v1/statements/institution/{id}.pdf instead.
 class StatementAccountType {
   static const savings = 'savings';
-  static const shares = 'shares';
-  static const childSavings = 'child_savings';
-  static const institutionSavings = 'institution_savings';
+  static const share = 'share';
+  static const loan = 'loan';
+  static const institution = 'institution';
 }
 
 extension DocumentsApi on GatewayApi {
@@ -18,12 +18,15 @@ extension DocumentsApi on GatewayApi {
     required DateTime from,
     required DateTime to,
   }) =>
-      getBytes('/v1/statements.pdf', query: {
+      accountType == StatementAccountType.institution
+          ? getBytes('/v1/statements/institution/$accountId.pdf', query: {'from': isoDate(from), 'to': isoDate(to)})
+          : getBytes('/v1/statements.pdf', query: {
         'accountType': accountType,
         'accountId': accountId,
         'from': isoDate(from),
         'to': isoDate(to),
-      });
+            });
 
+  /// GET /v1/receipts/{intentId}.pdf (posted payments only).
   Future<Uint8List> receiptPdf(String intentId) => getBytes('/v1/receipts/${Uri.encodeComponent(intentId)}.pdf');
 }

@@ -9,6 +9,7 @@ final List<FeatureEntry> profileEntries = [
     subtitle: 'Personal details, next of kin, ID',
     icon: Icons.person_rounded,
     section: FeatureSection.account,
+    applicantVisible: true,
     order: 10,
     builder: (_) => const ProfileDetailsScreen(),
   ),

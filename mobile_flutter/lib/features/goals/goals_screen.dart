@@ -35,7 +35,7 @@ class GoalsScreen extends StatelessWidget {
             const PageHeader('Save towards something', subtitle: 'Set a target and watch your progress with every deposit.'),
             const SizedBox(height: 8),
             if (goals.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No goals yet.', textAlign: TextAlign.center)),
-            for (final g in goals)
+            for (final g in goals.where((g) => !g.archived))
               Panel(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
@@ -55,7 +55,7 @@ class GoalsScreen extends StatelessWidget {
                   Text('${fmtMoney(g.savedAmount)} of ${fmtMoney(g.targetAmount)} · ${(g.progress * 100).round()}%'),
                   if (g.targetDate != null)
                     Text(
-                      g.reached ? 'Target date ${fmtDate(g.targetDate)}' : 'By ${fmtDate(g.targetDate)} · about ${fmtMoney(g.monthlyNeeded(DateTime.now()))} a month',
+                      g.reached ? 'Target date ${fmtDate(g.targetDate)}' : 'By ${fmtDate(g.targetDate)} · about ${fmtMoney(g.monthlyNeeded)} a month',
                       style: const TextStyle(fontSize: 12, color: PivoColors.muted),
                     ),
                   if (!g.reached)
@@ -93,7 +93,11 @@ class _NewGoalSheetState extends State<_NewGoalSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('New goal', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
-          TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'What are you saving for?'), validator: (v) => (v ?? '').trim().isEmpty ? 'Name your goal' : null),
+          TextFormField(
+              controller: _name,
+              maxLength: 60,
+              decoration: const InputDecoration(labelText: 'What are you saving for?'),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'Name your goal' : null),
           const SizedBox(height: 12),
           TextFormField(
             controller: _amount,
@@ -109,7 +113,7 @@ class _NewGoalSheetState extends State<_NewGoalSheet> {
             subtitle: Text(fmtDate(_date)),
             trailing: const Icon(Icons.calendar_month_rounded),
             onTap: () async {
-              final d = await showDatePicker(context: context, firstDate: DateTime.now(), lastDate: DateTime(DateTime.now().year + 30), initialDate: _date);
+              final d = await showDatePicker(context: context, firstDate: DateTime.now().add(const Duration(days: 1)), lastDate: DateTime(DateTime.now().year + 30), initialDate: _date);
               if (d != null) setState(() => _date = d);
             },
           ),
@@ -118,7 +122,11 @@ class _NewGoalSheetState extends State<_NewGoalSheet> {
             onPressed: () async {
               if (!_form.currentState!.validate()) return;
               final api = context.read<AppState>().api;
-              final g = await guard(context, () => api.createGoal(name: _name.text.trim(), targetAmount: int.parse(_amount.text), targetDate: _date), success: 'Goal created');
+              final savingsId = context.read<AppState>().bundle?.savings.firstOrNull?.id;
+              final g = await guard(
+                  context,
+                  () => api.createGoal(name: _name.text.trim(), targetAmount: int.parse(_amount.text), targetDate: _date, savingsAccountId: savingsId),
+                  success: 'Goal created');
               if (g != null && context.mounted) Navigator.pop(context, true);
             },
             child: const Text('Create goal'),

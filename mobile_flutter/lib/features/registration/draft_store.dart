@@ -49,7 +49,7 @@ class RegistrationDraft {
         email: jStr(m['email']),
         channel: jStr(m['channel'], 'sms'),
         details: PersonalDetails.fromJson(jMap(m['details'])),
-        uploaded: (m['uploaded'] is List) ? (m['uploaded'] as List).map((e) => '$e').toSet() : <String>{},
+        uploaded: (m['uploaded'] is List) ? (m['uploaded'] as List).map((e) => canonicalDocKind('$e')).toSet() : <String>{},
       );
 }
 

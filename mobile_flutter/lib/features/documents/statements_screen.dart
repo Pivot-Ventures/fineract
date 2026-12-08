@@ -23,10 +23,12 @@ class StatementsScreen extends StatefulWidget {
   static Future<void> open(BuildContext context, StatementTarget t) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatementsScreen(targets: [t])));
 
-  /// Member's own accounts from /v1/me (savings) — shares are added by the dashboard.
+  /// Member's own accounts from /v1/me (savings, loans); shares are added by the caller.
   static List<StatementTarget> ownTargets(AppState state) => [
         for (final s in state.bundle?.savings ?? const [])
           StatementTarget(StatementAccountType.savings, s.id, '${s.productName} · ${s.accountNo}'),
+        for (final l in state.bundle?.loans ?? const [])
+          StatementTarget(StatementAccountType.loan, l.id, '${l.productName} · ${l.accountNo}'),
       ];
 
   @override

@@ -77,7 +77,7 @@ class MemberDashboard extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: SoftBanner(icon: Icons.alarm_rounded, label: r.message, color: PivoColors.ochre, soft: PivoColors.ochreSoft),
               ),
-            if (d.savings != null) ...[
+            if (d.savings != null && d.savings!.minimumApplies) ...[
               const SectionTitle('This month'),
               Panel(
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SavingsScreen())),
@@ -86,9 +86,9 @@ class MemberDashboard extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   LinearProgressIndicator(value: d.savings!.monthProgress, minHeight: 8, borderRadius: BorderRadius.circular(8)),
-                  if (d.savings!.streakMonths > 1) ...[
+                  if (d.savings!.metThisMonth) ...[
                     const SizedBox(height: 6),
-                    Text('${d.savings!.streakMonths} months in a row — keep it up!', style: const TextStyle(fontSize: 12, color: PivoColors.good)),
+                    const Text('Minimum met for this month. Keep it up!', style: TextStyle(fontSize: 12, color: PivoColors.good)),
                   ],
                 ]),
               ),
@@ -119,12 +119,15 @@ String memberStatusLabel(String s) => switch (s) {
       'rejected' => 'Not approved',
       'verified' => 'Verified · awaiting activation',
       'submitted' || 'pending' => 'Pending review',
+      'info_requested' => 'More information needed',
+      'applied' || 'otp_verified' => 'Application started',
       _ => s.isEmpty ? '—' : s[0].toUpperCase() + s.substring(1),
     };
 
 Color memberStatusColor(String s) => switch (s) {
       'active' => PivoColors.deposit,
       'suspended' || 'rejected' => PivoColors.withdraw,
+      'info_requested' => PivoColors.ochre,
       _ => PivoColors.ochre,
     };
 
@@ -195,7 +198,7 @@ class _ObligationsCard extends StatelessWidget {
   final Future<void> Function() onChanged;
   @override
   Widget build(BuildContext context) {
-    final due = o.outstanding;
+    final due = o.fees.where((x) => x.payable).toList();
     return Panel(
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ObligationsScreen())),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -203,11 +206,16 @@ class _ObligationsCard extends StatelessWidget {
           const Expanded(child: Text('Membership & subscription', style: TextStyle(fontWeight: FontWeight.w800))),
           due.isEmpty
               ? const StatusPill('All paid', color: PivoColors.deposit, icon: Icons.check_rounded)
-              : StatusPill('${fmtMoney(o.totalOutstanding)} due', color: due.any((x) => x.overdue) ? PivoColors.withdraw : PivoColors.ochre),
+              : StatusPill('${fmtMoney(due.fold<double>(0, (a, x) => a + x.outstanding))} due',
+                  color: due.any((x) => x.overdue) ? PivoColors.withdraw : PivoColors.ochre),
         ]),
         const SizedBox(height: 6),
-        for (final item in o.items.where((i) => i.kind == 'joining_fee' || i.kind == 'annual_subscription'))
-          InfoRow(item.label.isEmpty ? item.kind : item.label, item.settled ? 'Paid' : '${fmtMoney(item.outstanding)} · due ${fmtDate(item.dueDate)}'),
+        for (final item in o.fees.where((i) => i.status != 'not_required'))
+          InfoRow(
+              item.label,
+              item.payable
+                  ? '${fmtMoney(item.outstanding)}${item.dueDate != null ? ' · due ${fmtDate(item.dueDate)}' : ''}'
+                  : (item.status == 'paid' ? 'Paid' : 'Due ${fmtDate(item.dueDate)}')),
         if (o.subscriptionPaidUntil != null) InfoRow('Subscription paid until', fmtDate(o.subscriptionPaidUntil)),
       ]),
     );

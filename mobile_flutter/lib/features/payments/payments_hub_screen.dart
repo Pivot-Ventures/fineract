@@ -30,7 +30,7 @@ class PaymentsHubScreen extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
           children: [
-            const PageHeader('Pay', subtitle: 'Fees, shares and savings. Choose MTN, Airtel, card or bank.'),
+            const PageHeader('Pay', subtitle: 'Fees, shares and savings, paid by card.'),
             const SizedBox(height: 6),
             PaymentActions(obligations: obligations),
             SectionTitle('Recent payments', trailing: TextButton(onPressed: reload, child: const Text('Refresh'))),
@@ -78,23 +78,26 @@ class PaymentActions extends StatelessWidget {
     final joining = obligations?.byKind('joining_fee');
     final sub = obligations?.byKind('annual_subscription');
     return Column(children: [
-      if (joining == null || !joining.settled)
+      if (joining != null && joining.payable)
         NavTile(
           icon: Icons.how_to_reg_rounded,
           title: 'Joining fee',
-          subtitle: joining == null ? 'One-time membership fee' : '${fmtMoney(joining.outstanding)} due',
+          subtitle: '${fmtMoney(joining.outstanding)} due',
           color: PivoColors.ochre,
           onTap: () => payObligation(context, 'joining_fee', obligation: joining),
         ),
-      NavTile(
-        icon: Icons.event_repeat_rounded,
-        title: 'Annual subscription',
-        subtitle: sub == null
-            ? 'Renew your membership'
-            : (sub.settled ? 'Paid · next due ${fmtDate(obligations?.nextSubscriptionDue ?? sub.dueDate)}' : '${fmtMoney(sub.outstanding)} due ${fmtDate(sub.dueDate)}'),
-        color: sub != null && sub.overdue ? PivoColors.withdraw : PivoColors.accent,
-        onTap: () => payObligation(context, 'annual_subscription', obligation: sub),
-      ),
+      if (sub != null && sub.status != 'not_required')
+        NavTile(
+          icon: Icons.event_repeat_rounded,
+          title: 'Annual subscription',
+          subtitle: sub.payable
+              ? '${fmtMoney(sub.outstanding)} due ${fmtDate(sub.dueDate)}'
+              : (sub.settled
+                  ? 'Paid · renews ${fmtDate(obligations?.nextSubscriptionDue)}'
+                  : 'Renews ${fmtDate(sub.dueDate)}. You can pay once it is raised.'),
+          color: sub.overdue ? PivoColors.withdraw : PivoColors.accent,
+          onTap: sub.payable ? () => payObligation(context, 'annual_subscription', obligation: sub) : null,
+        ),
       NavTile(
         icon: Icons.pie_chart_rounded,
         title: 'Buy shares',
@@ -112,35 +115,44 @@ class PaymentActions extends StatelessWidget {
   }
 }
 
-/// Pay a fee obligation; amount comes from the obligation or the scheme rules.
+/// Pay a fee charge. The gateway matches the oldest open charge of that kind and needs its exact
+/// outstanding amount, so the amount comes from GET /v1/obligations (fetched if not given).
 Future<void> payObligation(BuildContext context, String kind, {Obligation? obligation}) async {
   final api = context.read<AppState>().api;
-  int? amount = obligation != null && obligation.outstanding > 0 ? obligation.outstanding.round() : null;
-  if (amount == null) {
-    final scheme = await guard(context, () => SchemeCache.get(api));
-    if (scheme == null) return;
-    amount = kind == 'joining_fee' ? scheme.joiningFee : scheme.annualSubscription;
+  var o = obligation;
+  if (o == null || o.payAmount == null) {
+    final fresh = await guard(context, api.obligations);
+    if (fresh == null) return;
+    o = fresh.byKind(kind);
   }
   if (!context.mounted) return;
+  final amount = o?.payable == true ? o!.payAmount : null;
+  if (amount == null) {
+    showToast(context, kind == 'joining_fee' ? 'You have no joining fee to pay.' : 'There is no annual subscription to pay yet.');
+    return;
+  }
   await PayScreen.open(
     context,
     PaymentSpec(
       purpose: kind == 'joining_fee' ? PaymentPurpose.joiningFee : PaymentPurpose.annualSubscription,
-      targetId: obligation?.targetId,
       fixedAmount: amount,
       minAmount: amount,
     ),
   );
 }
 
-/// Share purchase respecting the member's category limit (maxShares - owned - pending).
-Future<void> openSharePurchase(BuildContext context, {int? shareAccountId, String? forWhom, String category = 'ordinary', int? owned}) async {
+/// Share purchase respecting the member's category limit (maxAllowed - held - pending). The price
+/// is the scheme unit price (the gateway checks amount % unitPrice). When the share application
+/// opened at approval is still unpaid, the first payment must be exactly its pending shares.
+Future<void> openSharePurchase(BuildContext context,
+    {int? shareAccountId, String? forWhom, String category = 'ordinary', int? owned, int? pendingFirst}) async {
   final api = context.read<AppState>().api;
-  int unit = 50000, headroom = 0;
-  int? target = shareAccountId;
   final scheme = await guard(context, () => SchemeCache.get(api));
-  if (scheme == null) return;
-  unit = scheme.shareUnitPrice;
+  if (scheme == null || !context.mounted) return;
+  final unit = scheme.shareUnitPrice;
+  int? target = shareAccountId;
+  int headroom;
+  int? fixedShares = pendingFirst;
   if (shareAccountId == null) {
     ShareHolding? h;
     try {
@@ -148,12 +160,13 @@ Future<void> openSharePurchase(BuildContext context, {int? shareAccountId, Strin
     } catch (_) {}
     target = h?.accountId;
     headroom = h != null ? h.headroom : scheme.maxSharesFor(category);
-    if (h != null) unit = h.unitPrice;
+    final first = h?.primary;
+    if (first != null && first.firstSubscription) fixedShares = first.pendingShares;
   } else {
     headroom = scheme.maxSharesFor(category) - (owned ?? 0);
   }
   if (!context.mounted) return;
-  if (headroom <= 0) {
+  if (fixedShares == null && headroom <= 0) {
     showToast(context, 'You have reached the share limit for your membership category.', warn: true);
     return;
   }
@@ -161,10 +174,11 @@ Future<void> openSharePurchase(BuildContext context, {int? shareAccountId, Strin
     context,
     PaymentSpec(
       purpose: PaymentPurpose.sharePurchase,
-      title: 'Buy shares',
+      title: fixedShares != null ? 'Pay for your shares' : 'Buy shares',
       targetId: target,
       shareUnitPrice: unit,
-      maxShares: headroom,
+      maxShares: fixedShares ?? headroom,
+      minShares: fixedShares ?? 1,
       minAmount: unit,
       forWhom: forWhom,
     ),
@@ -179,7 +193,9 @@ Future<void> openSavingsDeposit(BuildContext context, {int? savingsId, String pu
     try {
       final s = await api.savingsSummary();
       target = s.primary?.id;
-      suggested = (s.monthlyMinimum - s.paidThisMonth).clamp(1000, double.infinity).round();
+      if (s.minimumApplies && !s.metThisMonth) {
+        suggested = (s.monthlyMinimum - s.paidThisMonth).clamp(1000, double.infinity).round();
+      }
     } catch (_) {
       target = context.mounted ? context.read<AppState>().bundle?.savings.firstOrNull?.id : null;
     }

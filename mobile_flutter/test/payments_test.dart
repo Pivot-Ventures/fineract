@@ -7,7 +7,7 @@ import 'package:pivosacc/features/payments/payments_api.dart';
 import 'helpers.dart';
 
 PaymentIntent intent(String status) =>
-    PaymentIntent(id: 'pi_1', purpose: PaymentPurpose.savingsDeposit, status: status, amount: 20000, channel: 'mtn');
+    PaymentIntent(id: 'pi_1', purpose: PaymentPurpose.savingsDeposit, status: status, amount: 20000, channel: 'card');
 
 void main() {
   group('status semantics', () {
@@ -91,7 +91,14 @@ void main() {
         ),
       ));
       await settle(t);
+      expect(PaymentChannel.all, [PaymentChannel.card]);
+      expect(find.byKey(const Key('channel-card')), findsOneWidget);
+      expect(find.text('MTN Mobile Money'), findsNothing);
       await t.enterText(find.byKey(const Key('payer')), '0772123456');
+      await t.tap(find.byKey(const Key('pay-submit')));
+      await settle(t);
+      expect(find.text('Enter the email for the card receipt'), findsOneWidget);
+      await t.enterText(find.byKey(const Key('payer')), 'Grace@Example.com');
       await t.tap(find.byKey(const Key('pay-submit')));
       await settle(t);
       await t.tap(find.text('Pay').last); // confirm dialog
@@ -103,12 +110,16 @@ void main() {
 
     testWidgets('succeeded shows "received, crediting" — complete only once posted', (t) async {
       final backend = await start(t, ['pending', 'succeeded', 'posted']);
-      expect(title(t), 'Approve on your phone');
-      expect(backend.intents.values.single['payer'], '256772123456');
+      expect(title(t), 'Finish on the card page');
+      final sent = backend.intents.values.single;
+      expect(sent['channel'], 'card');
+      expect(sent['payer'], 'grace@example.com');
+      expect(find.text('Demo checkout: the payment completes by itself.'), findsOneWidget, reason: 'checkout URL opened');
 
       await t.pump(const Duration(seconds: 1));
       await settle(t);
-      expect(title(t), 'Approve on your phone');
+      expect(title(t), 'Finish on the card page');
+      expect(find.text('Open card payment page'), findsOneWidget);
 
       await t.pump(const Duration(seconds: 1));
       await settle(t);

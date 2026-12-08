@@ -21,7 +21,7 @@ class MyStatementsScreen extends StatelessWidget {
         final targets = StatementsScreen.ownTargets(state);
         try {
           final h = await state.api.shares();
-          if (h.accountId != null) targets.add(StatementTarget(StatementAccountType.shares, h.accountId!, 'Shares · ${h.accountNo}'));
+          if (h.accountId != null) targets.add(StatementTarget(StatementAccountType.share, h.accountId!, 'Shares · ${h.accountNo}'));
         } catch (_) {}
         return targets;
       },

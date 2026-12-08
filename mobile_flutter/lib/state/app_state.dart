@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/gateway_api.dart';
 import '../auth/biometric.dart';
+import '../features/registration/registration_api.dart';
 import '../models/models.dart';
 
 // Storage keys keep their historic `pivosacc_` prefix so existing installs stay signed up.
@@ -29,8 +30,9 @@ enum AuthPhase {
   applicant,
 }
 
-/// Member statuses from the platform contract (docs/zera/PLATFORM.md, member lifecycle).
-const applicantStatuses = {'applied', 'otp_verified', 'submitted', 'verified', 'pending'};
+/// Application statuses before approval (docs/zera/PLATFORM.md, member lifecycle; gateway
+/// registration_applications.status). `rejected` applicants cannot sign in (423 `rejected`).
+const applicantStatuses = {'applied', 'otp_verified', 'submitted', 'verified', 'info_requested', 'pending'};
 
 /// App state. The session token lives in memory only: closing the app, going idle or leaving it in
 /// the background locks it, and the member enters their PIN again — like any banking app.
@@ -72,6 +74,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Message shown on the PIN screen after an automatic lock.
   String? lockReason;
+
+  /// The gateway answered 423 `suspended`: the Scheme suspended this membership. The PIN screen
+  /// shows a clear notice instead of a generic error until a sign-in succeeds again.
+  bool suspended = false;
 
   // Web sessions are shorter: the browser binding is weaker than a phone keystore.
   static Duration get idleLock => kIsWeb ? const Duration(minutes: 2) : const Duration(minutes: 3);
@@ -197,19 +203,44 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// PIN sign-in. Members (member number known) use POST /v1/auth/login; applicants use
+  /// POST /v1/register/login with their application id, which also signs in an applicant whose
+  /// application has since been approved (it then answers status `active` + membershipNumber).
   Future<void> unlock(String pin) async {
-    final res = await api.login(
-      memberNo: memberNo,
-      applicationId: memberNo == null ? applicationId : null,
-      pin: pin,
-      deviceKey: api.deviceKey!,
-    );
-    final no = res['memberNo']?.toString();
-    if (no != null && no.isNotEmpty && no != memberNo) {
-      memberNo = no;
-      await _storage.write(key: _kMemberNo, value: no);
+    final (token, status) = await _signIn(pin);
+    await _signedIn(token, status);
+  }
+
+  /// Check a PIN with the gateway (a fresh sign-in on this device) without changing screens.
+  Future<void> verifyPin(String pin) async {
+    final (token, _) = await _signIn(pin);
+    api.token = token;
+  }
+
+  Future<(String, String)> _signIn(String pin) async {
+    try {
+      final no = memberNo;
+      if (no != null) {
+        final res = await api.login(memberNo: no, pin: pin, deviceKey: api.deviceKey!);
+        return ('${res['token']}', 'active');
+      }
+      final res = await api.registerLogin(applicationId: applicationId, pin: pin, deviceKey: api.deviceKey!);
+      var status = '${res['status'] ?? 'submitted'}';
+      final membership = res['membershipNumber']?.toString();
+      if (status == 'active' && membership != null && membership.isNotEmpty) {
+        memberNo = membership;
+        await _storage.write(key: _kMemberNo, value: membership);
+      } else if (status == 'active') {
+        status = 'verified'; // approved but not numbered yet: stay on the status screen
+      }
+      return ('${res['token']}', status);
+    } on ApiException catch (e) {
+      if (e.suspended != suspended) {
+        suspended = e.suspended;
+        notifyListeners();
+      }
+      rethrow;
     }
-    await _signedIn('${res['token']}', res['memberStatus']?.toString() ?? 'active');
   }
 
   /// Biometric sign-in: the prompt releases the stored secret, then a normal PIN sign-in.
@@ -259,6 +290,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _signedIn(String token, String status) async {
     api.token = token;
     lockReason = null;
+    suspended = false;
     memberStatus = status;
     phase = applicantStatuses.contains(status) ? AuthPhase.applicant : AuthPhase.unlocked;
     touch();
@@ -298,6 +330,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Handle an API error from any screen: an ended session locks the app.
   bool handleSessionError(Object e) {
     if (e is ApiException && (e.sessionEnded || (e.locked && e.code != 'inactive'))) {
+      if (e.suspended) suspended = true;
       lock(reason: e.message);
       return true;
     }

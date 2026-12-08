@@ -38,9 +38,9 @@ class InstitutionsScreen extends StatelessWidget {
             if (items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('You are not a signatory of any institution.', textAlign: TextAlign.center)),
             for (final i in items)
               NavTile(
-                icon: i.kind == 'informal_group' ? Icons.groups_rounded : Icons.apartment_rounded,
+                icon: i.kind == 'informal' ? Icons.groups_rounded : Icons.apartment_rounded,
                 title: i.name,
-                subtitle: '${i.kindLabel} · ${fmtMoney(i.savingsBalance)}${i.pendingApprovals > 0 ? ' · ${i.pendingApprovals} to approve' : ''}',
+                subtitle: '${i.kindLabel}${i.role.isNotEmpty ? ' · ${i.role}' : ''}${i.active ? '' : ' · ${i.status}'}',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => InstitutionDetailScreen(id: i.id, name: i.name))),
               ),
           ],
@@ -52,7 +52,7 @@ class InstitutionsScreen extends StatelessWidget {
 
 class InstitutionDetailScreen extends StatelessWidget {
   const InstitutionDetailScreen({super.key, required this.id, required this.name});
-  final String id;
+  final int id;
   final String name;
   @override
   Widget build(BuildContext context) {
@@ -67,9 +67,10 @@ class InstitutionDetailScreen extends StatelessWidget {
             Panel(
               child: Column(children: [
                 InfoRow('Savings balance', fmtMoney(i.savingsBalance), bold: true),
-                if (i.shares > 0) InfoRow('Shares', '${i.shares} (${fmtMoney(i.shareValue)})'),
+                if (i.shares > 0) InfoRow('Shares', '${i.shares}'),
                 InfoRow('Type', i.kindLabel),
-                InfoRow('Your role', i.role),
+                InfoRow('Your role', i.role.isEmpty ? '—' : i.role),
+                if (!i.active) InfoRow('Status', i.status),
                 InfoRow('Approvals needed', '${i.approvalsRequired} signatories'),
                 if (i.savingsAccountNo.isNotEmpty) InfoRow('Account', i.savingsAccountNo),
               ]),
@@ -78,7 +79,7 @@ class InstitutionDetailScreen extends StatelessWidget {
             Row(children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: i.savingsId == null
+                  onPressed: i.savingsId == null || !i.active
                       ? null
                       : () => openSavingsDeposit(context, savingsId: i.savingsId, purpose: PaymentPurpose.institutionSavingsDeposit, forWhom: i.name).then((_) => reload()),
                   icon: const Icon(Icons.savings_rounded),
@@ -89,9 +90,9 @@ class InstitutionDetailScreen extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                  onPressed: i.savingsId == null
+                  onPressed: !i.isSignatory || i.savingsId == null
                       ? null
-                      : () => StatementsScreen.open(context, StatementTarget(StatementAccountType.institutionSavings, i.savingsId!, '${i.name} · savings')),
+                      : () => StatementsScreen.open(context, StatementTarget(StatementAccountType.institution, i.id, '${i.name} · all accounts')),
                   icon: const Icon(Icons.description_outlined),
                   label: const Text('Statement'),
                 ),
@@ -164,12 +165,15 @@ class _ApprovalCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(a.institutionName, style: const TextStyle(fontWeight: FontWeight.w800))),
-          StatusPill(a.myDecision ?? a.status, color: a.status == 'rejected' ? PivoColors.withdraw : (a.status == 'approved' ? PivoColors.deposit : PivoColors.ochre)),
+          StatusPill(a.status == 'pending' && a.myVote != null ? 'You: ${a.myVote}' : a.status,
+              color: a.status == 'rejected' || a.status == 'failed' ? PivoColors.withdraw : (a.status == 'executed' ? PivoColors.deposit : PivoColors.ochre)),
         ]),
         const SizedBox(height: 6),
-        InfoRow(a.kind[0].toUpperCase() + a.kind.substring(1), fmtMoney(a.amount), bold: true),
+        InfoRow(a.actionLabel, a.amount > 0 ? fmtMoney(a.amount) : '', bold: true),
         if (a.description.isNotEmpty) Text(a.description),
-        Text('Requested by ${a.requestedBy} · ${fmtDateTime(a.requestedAt)}', style: const TextStyle(fontSize: 12, color: PivoColors.muted)),
+        Text('Requested ${fmtDateTime(a.createdAt)}${a.status == 'pending' && a.expiresAt != null ? ' · expires ${fmtDateTime(a.expiresAt)}' : ''}',
+            style: const TextStyle(fontSize: 12, color: PivoColors.muted)),
+        if (a.error != null) Text(a.error!, style: const TextStyle(fontSize: 12, color: PivoColors.withdraw)),
         Text('${a.approvals} of ${a.required} approvals', style: const TextStyle(fontSize: 12, color: PivoColors.muted)),
         if (a.awaitingMe) ...[
           const SizedBox(height: 10),
@@ -195,7 +199,7 @@ class _ApprovalCard extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       builder: (_) => PinConfirmSheet(
-        title: approve ? 'Approve ${fmtMoney(a.amount)}?' : 'Reject this request?',
+        title: approve ? (a.amount > 0 ? 'Approve ${fmtMoney(a.amount)}?' : 'Approve this request?') : 'Reject this request?',
         action: (pin) => api.decideApproval(a.id, approve: approve, pin: pin),
       ),
     );

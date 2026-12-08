@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +8,7 @@ import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
 import '../dashboard/dashboard_api.dart';
+import '../documents/download.dart';
 import 'content_api.dart';
 
 Future<void> openExternal(BuildContext context, String url) async {
@@ -17,8 +19,11 @@ Future<void> openExternal(BuildContext context, String url) async {
 }
 
 class AnnouncementTile extends StatelessWidget {
-  const AnnouncementTile(this.a, {super.key});
+  const AnnouncementTile(this.a, {super.key, this.public = false});
   final Announcement a;
+
+  /// From GET /v1/public/announcements (no session): no read receipts or attachments.
+  final bool public;
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -27,14 +32,18 @@ class AnnouncementTile extends StatelessWidget {
         onTap: () => _show(context),
         leading: Icon(a.isOpportunity ? Icons.trending_up_rounded : (a.pinned ? Icons.push_pin_rounded : Icons.campaign_rounded),
             color: a.isOpportunity ? PivoColors.deposit : PivoColors.accent),
-        title: Text(a.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(a.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: a.isOpportunity ? const StatusPill('Opportunity', color: PivoColors.deposit) : null,
+        title: Text(a.title, style: TextStyle(fontWeight: !public && !a.read ? FontWeight.w800 : FontWeight.w600)),
+        subtitle: Text(a.summary.isEmpty ? a.body : a.summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: a.isOpportunity
+            ? const StatusPill('Opportunity', color: PivoColors.deposit)
+            : (a.isAgmNotice ? StatusPill('AGM', color: PivoColors.accent) : null),
       ),
     );
   }
 
   void _show(BuildContext context) {
+    final api = context.read<AppState>().api;
+    if (!public && !a.read) api.markRead(a.id).catchError((_) {});
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -46,12 +55,50 @@ class AnnouncementTile extends StatelessWidget {
             const SizedBox(height: 4),
             Text(fmtDate(a.publishedAt), style: const TextStyle(color: PivoColors.muted, fontSize: 12)),
             const SizedBox(height: 12),
-            Flexible(child: SingleChildScrollView(child: Text(a.body, style: const TextStyle(height: 1.45)))),
-            if (a.url != null) TextButton(onPressed: () => openExternal(context, a.url!), child: const Text('Read more')),
+            Flexible(child: SingleChildScrollView(child: PostBody(a))),
+            if (!public && a.hasAttachment)
+              TextButton.icon(
+                onPressed: () => downloadAndSave(ctx, () => api.contentAttachment(a.id), a.attachmentName ?? 'attachment-${a.id}.pdf'),
+                icon: const Icon(Icons.picture_as_pdf_rounded),
+                label: Text(a.attachmentName ?? 'Attachment (PDF)'),
+              ),
           ]),
         ),
       ),
     );
+  }
+}
+
+/// Renders a post's blocks (headings, paragraphs, list items, quotes) with tappable links.
+class PostBody extends StatelessWidget {
+  const PostBody(this.a, {super.key});
+  final Announcement a;
+  @override
+  Widget build(BuildContext context) {
+    if (a.blocks.isEmpty) return Text(a.summary, style: const TextStyle(height: 1.45));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final b in a.blocks)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text.rich(
+            TextSpan(children: [
+              if (b.type == 'li') const TextSpan(text: '•  '),
+              for (final s in b.spans)
+                TextSpan(
+                  text: s.text,
+                  style: TextStyle(
+                    fontWeight: s.bold || b.type == 'h' ? FontWeight.w800 : null,
+                    fontStyle: s.italic || b.type == 'quote' ? FontStyle.italic : null,
+                    color: s.href != null ? PivoColors.accent : null,
+                    decoration: s.href != null ? TextDecoration.underline : null,
+                  ),
+                  recognizer: s.href == null ? null : (TapGestureRecognizer()..onTap = () => openExternal(context, s.href!)),
+                ),
+            ]),
+            style: TextStyle(height: 1.45, fontSize: b.type == 'h' ? (b.level <= 1 ? 19 : 16) : 14.5),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -126,7 +173,7 @@ class EducationScreen extends StatelessWidget {
               NavTile(
                 icon: Icons.menu_book_rounded,
                 title: l.title,
-                subtitle: '${l.category}${l.minutes > 0 ? ' · ${l.minutes} min read' : ''}',
+                subtitle: '${l.summary.isEmpty ? 'Guide' : l.summary}${l.minutes > 0 ? ' · ${l.minutes} min read' : ''}',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _LessonScreen(l))),
               ),
           ],
@@ -141,12 +188,11 @@ class _LessonScreen extends StatelessWidget {
   final Lesson l;
   @override
   Widget build(BuildContext context) => FeatureScaffold(
-        title: l.category,
+        title: 'Learn',
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(l.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
-          Text(l.body.isEmpty ? l.summary : l.body, style: const TextStyle(height: 1.5, fontSize: 15)),
-          if (l.url != null) TextButton(onPressed: () => openExternal(context, l.url!), child: const Text('Open full guide')),
+          PostBody(l),
         ]),
       );
 }

@@ -56,8 +56,8 @@ void main() {
       expect(scheme.idTypes(ugandan: false), ['PASSPORT', 'ALIEN_ID']);
       expect(IdTypes.validateNumber('NATIONAL_ID', 'CM90012345ABCD'), isNull);
       expect(IdTypes.validateNumber('NATIONAL_ID', '12345'), isNotNull);
-      expect(IdTypes.requiredDocs('PASSPORT'), ['passport', 'photo']);
-      expect(IdTypes.requiredDocs('NATIONAL_ID'), ['id_front', 'id_back', 'photo']);
+      expect(IdTypes.requiredDocs('PASSPORT'), ['passport', 'selfie']);
+      expect(IdTypes.requiredDocs('NATIONAL_ID'), ['id_front', 'id_back', 'selfie']);
     });
 
     test('weak PINs are refused', () {
@@ -103,7 +103,7 @@ void main() {
 
     await t.enterText(find.byKey(const Key('reg-otp')), '000000');
     await settle(t);
-    expect(find.text('That code is not correct.'), findsOneWidget);
+    expect(find.textContaining('That code is not correct.'), findsOneWidget);
     expect(stepLabel(t), startsWith('Step 2 of 9'));
 
     await t.enterText(find.byKey(const Key('reg-otp')), FakeBackend.otp);
@@ -162,15 +162,21 @@ void main() {
     await next(t); // saves details (PUT) then documents
     expect(fake.applications[appId]!['details']['firstName'], 'Amina');
     expect(fake.applications[appId]!['details']['referralSource'], 'friend_family');
+    // The real Details shape (gateway routers/registration.py).
+    final sent = fake.applications[appId]!['details'] as Map;
+    expect(sent['residentialAddress'], {'street': 'Plot 1, Kampala', 'district': 'Kampala', 'country': 'UG'});
+    expect(sent['nextOfKin'], containsPair('phone', '+256701000222'));
+    expect(sent['memberCategory'], 'ordinary');
+    expect(sent['identification'], containsPair('type', 'NATIONAL_ID'));
     expect(stepLabel(t), startsWith('Step 6 of 9'));
 
     // Continue is disabled until every required document is uploaded.
     expect(t.widget<FilledButton>(find.byKey(const Key('reg-next'))).onPressed, isNull);
-    for (final k in ['id_front', 'id_back', 'photo']) {
+    for (final k in ['id_front', 'id_back', 'selfie']) {
       await t.tap(find.byKey(Key('doc-$k')));
       await settle(t);
     }
-    expect(fake.applications[appId]!['docs'], ['id_front', 'id_back', 'photo']);
+    expect(fake.applications[appId]!['docs'], ['id_front', 'id_back', 'selfie']);
     await next(t);
     expect(stepLabel(t), startsWith('Step 7 of 9'));
     expect(find.text('Amina Okello'), findsOneWidget);
@@ -202,6 +208,7 @@ void main() {
 
     expect(fake.applications[appId]!['status'], 'submitted');
     expect(fake.applications[appId]!['pin'], '1357');
+    expect(fake.regTokens.containsValue(appId), isFalse, reason: 'registration token retired at submit');
     expect(state.phase, AuthPhase.applicant);
     expect(state.applicationId, appId);
     expect(await store.load(), isNull, reason: 'draft deleted after submit');

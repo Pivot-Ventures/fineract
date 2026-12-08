@@ -39,7 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await state.unlockWithBiometrics();
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.suspended ? null : e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -85,7 +85,8 @@ class _LoginScreenState extends State<LoginScreen> {
         if (mounted) showToast(context, e.message, error: true);
         return;
       }
-      if (mounted) setState(() => _error = e.message);
+      // Suspension is shown as a notice above the PIN pad, not as a PIN error.
+      if (mounted) setState(() => _error = e.suspended ? null : e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -143,7 +144,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? 'Member ${state.memberNo} · Enter your PIN'
                         : 'Application ${state.applicationId ?? ''} · Enter your PIN',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.7))),
-                if (state.lockReason != null && _error == null) ...[
+                if (state.suspended) ...[
+                  const SizedBox(height: 14),
+                  const SuspendedNotice(),
+                ] else if (state.lockReason != null && _error == null) ...[
                   const SizedBox(height: 10),
                   Text(state.lockReason!,
                       textAlign: TextAlign.center,
@@ -397,5 +401,38 @@ class _Brand extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(color: PivoColors.onDarkLink, fontWeight: FontWeight.w800, letterSpacing: 2, fontSize: 13)),
     ]);
+  }
+}
+
+/// Shown on the PIN screen when the gateway answered 423 `suspended`.
+class SuspendedNotice extends StatelessWidget {
+  const SuspendedNotice({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('suspended-notice'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PivoColors.highlight.withValues(alpha: 0.6)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.pause_circle_filled_rounded, color: PivoColors.highlight),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Membership suspended',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+            SizedBox(height: 4),
+            Text(
+              'Your membership is suspended, so you cannot sign in or make payments. '
+              'Please contact the Scheme office.',
+              style: TextStyle(color: Colors.white70, height: 1.35),
+            ),
+          ]),
+        ),
+      ]),
+    );
   }
 }

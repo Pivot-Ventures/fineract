@@ -25,17 +25,15 @@ class ProfileDetailsScreen extends StatelessWidget {
       title: 'My details',
       body: AsyncBody<MemberProfile>(
         load: api.profile,
-        builder: (context, pr, reload) {
-          final p = pr.details;
+        builder: (context, p, reload) {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               Panel(
                 child: Column(children: [
-                  InfoRow('Member number', pr.memberNo, bold: true),
-                  InfoRow('Status', memberStatusLabel(pr.status)),
-                  InfoRow('Category', pr.category == 'founder' ? 'Founder' : 'Ordinary'),
-                  if (pr.memberSince != null) InfoRow('Member since', fmtDate(pr.memberSince)),
+                  if (p.memberNo.isNotEmpty) InfoRow('Member number', p.memberNo, bold: true),
+                  InfoRow('Status', memberStatusLabel(p.status)),
+                  InfoRow('Category', p.category == 'founder' ? 'Founder' : 'Ordinary'),
                 ]),
               ),
               const SectionTitle('Personal'),
@@ -43,36 +41,32 @@ class ProfileDetailsScreen extends StatelessWidget {
                 child: Column(children: [
                   InfoRow('Name', p.fullName),
                   InfoRow('Date of birth', fmtDate(p.dateOfBirth)),
-                  InfoRow('Nationality', countryName(p.nationality)),
-                  InfoRow('ID', '${IdTypes.label(p.idType)} · ${_mask(p.idNumber)}'),
-                  InfoRow('Phone', p.phone.isEmpty ? '—' : '+${p.phone}'),
+                  if (p.nationality.isNotEmpty) InfoRow('Nationality', countryName(p.nationality)),
+                  for (final i in p.identification)
+                    InfoRow(i.type.isEmpty ? 'ID' : i.type, '${i.number}${i.expiry != null ? ' · expires ${fmtDate(i.expiry)}' : ''}'),
+                  InfoRow('Phone', p.phone.isEmpty ? '—' : p.phone),
                   InfoRow('Email', p.email.isEmpty ? '—' : p.email),
-                  InfoRow('Address', [p.addressLine1, p.city, p.district].where((s) => s.isNotEmpty).join(', ')),
+                  InfoRow('Address', [p.street, p.district, if (p.country.isNotEmpty) countryName(p.country)].where((s) => s.isNotEmpty).join(', ')),
                 ]),
               ),
               const SectionTitle('Next of kin'),
               Panel(
                 child: Column(children: [
-                  InfoRow('Name', p.kinName.isEmpty ? '—' : p.kinName),
-                  InfoRow('Relationship', p.kinRelationship.isEmpty ? '—' : p.kinRelationship),
-                  InfoRow('Phone', p.kinPhone.isEmpty ? '—' : '+${p.kinPhone}'),
+                  if (p.nextOfKin.isEmpty) const InfoRow('Next of kin', '—'),
+                  for (final k in p.nextOfKin)
+                    InfoRow(jStr(k['name'], '—'), [jStr(k['relationship']), jStr(k['phone'])].where((s) => s.isNotEmpty).join(' · ')),
                 ]),
               ),
-              if (pr.documents.isNotEmpty) ...[
-                const SectionTitle('Documents on file'),
-                Panel(child: Column(children: [
-                  for (final d in pr.documents) InfoRow(documentKindLabels[jStr(d['kind'])] ?? jStr(d['kind']), jStr(d['status'], 'on file')),
-                ])),
-              ],
-              if (pr.changeRequests.isNotEmpty) ...[
+              if (p.requests.isNotEmpty) ...[
                 const SectionTitle('Change requests'),
-                for (final c in pr.changeRequests)
+                for (final c in p.requests)
                   Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
-                      title: Text('Requested ${fmtDate(jDate(c['createdAt']))}'),
-                      subtitle: Text(jMap(c['fields']).keys.join(', ')),
-                      trailing: StatusPill(jStr(c['status'], 'pending'), color: PivoColors.ochre),
+                      title: Text(c.label),
+                      subtitle: Text('Requested ${fmtDate(c.createdAt)}${c.reason != null ? ' · ${c.reason}' : ''}'),
+                      trailing: StatusPill(c.status == 'pending' ? 'Being reviewed' : c.status,
+                          color: c.status == 'rejected' ? PivoColors.withdraw : PivoColors.ochre),
                     ),
                   ),
               ],
@@ -83,10 +77,10 @@ class ProfileDetailsScreen extends StatelessWidget {
                   if (ok == true) reload();
                 },
                 icon: const Icon(Icons.edit_note_rounded),
-                label: const Text('Request a change'),
+                label: const Text('Update my details'),
               ),
               const SizedBox(height: 8),
-              const Text('Changes are checked by staff before they take effect.',
+              const Text('Email and address change at once. Phone, next of kin and ID changes are checked by staff first.',
                   textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: PivoColors.muted)),
             ],
           );
@@ -94,33 +88,65 @@ class ProfileDetailsScreen extends StatelessWidget {
       ),
     );
   }
-
-  static String _mask(String s) => s.length <= 4 ? s : '${'•' * (s.length - 4)}${s.substring(s.length - 4)}';
 }
 
-/// Edit contact, address, next of kin, or upload a renewed ID. Only changed fields are sent.
+/// Update contact, address, next of kin, or send a renewed ID. Each changed section is sent as its
+/// own change request (POST /v1/profile/change-requests); ID photos go to POST /v1/profile/documents.
 class ChangeRequestScreen extends StatefulWidget {
   const ChangeRequestScreen({super.key, required this.current});
-  final PersonalDetails current;
+  final MemberProfile current;
   @override
   State<ChangeRequestScreen> createState() => _ChangeRequestScreenState();
 }
 
 class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   final _form = GlobalKey<FormState>();
-  late final PersonalDetails _p = PersonalDetails.fromJson(widget.current.toJson());
-  final _note = TextEditingController();
+  late String _email = widget.current.email;
+  String _phone = '';
+  late String _street = widget.current.street;
+  late String _district = widget.current.district;
+  late final String _country = widget.current.country.isEmpty ? 'UG' : widget.current.country;
+  late String _kinName = widget.current.nextOfKin.isEmpty ? '' : jStr(widget.current.nextOfKin.first['name']);
+  late String _kinRel = widget.current.nextOfKin.isEmpty ? '' : jStr(widget.current.nextOfKin.first['relationship']);
+  String _kinPhone = '';
+  String _idType = 'NATIONAL_ID';
+  String _idNumber = '';
+  DateTime? _idExpiry;
   final Map<String, UploadFile> _docs = {};
   bool _busy = false;
 
-  Map<String, dynamic> _diff() {
-    final a = widget.current.toJson(), b = _p.toJson();
-    return {for (final k in b.keys) if ('${a[k]}' != '${b[k]}') k: b[k]};
+  static const _docKinds = {'id_front': 'ID front', 'id_back': 'ID back', 'passport': 'Passport photo page'};
+
+  Map<String, Map<String, dynamic>> _changes() {
+    final cur = widget.current;
+    final out = <String, Map<String, dynamic>>{};
+    final contact = <String, dynamic>{
+      if (_email.trim().isNotEmpty && _email.trim() != cur.email) 'email': _email.trim(),
+      if (_phone.isNotEmpty) 'phone': e164(_phone),
+    };
+    if (contact.isNotEmpty) out[ProfileChangeKind.contact] = contact;
+    if (_street.trim() != cur.street || _district.trim() != cur.district || (_country != cur.country && cur.country.isNotEmpty)) {
+      out[ProfileChangeKind.address] = {'street': _street.trim(), 'district': _district.trim(), 'country': _country};
+    }
+    if (_kinPhone.isNotEmpty) {
+      out[ProfileChangeKind.nextOfKin] = {'name': _kinName.trim(), 'relationship': _kinRel.trim(), 'phone': e164(_kinPhone)};
+    }
+    if (_idNumber.trim().isNotEmpty) {
+      out[ProfileChangeKind.identification] = {
+        'type': _idType,
+        'number': _idNumber.trim().toUpperCase(),
+        'country': cur.nationality.isEmpty ? 'UG' : cur.nationality,
+        if (_idExpiry != null) 'expiry': isoDate(_idExpiry!),
+      };
+    }
+    return out;
   }
 
-  Widget _field(String label, String initial, ValueChanged<String> set, {String? Function(String)? validator, TextInputType? type}) => Padding(
+  Widget _field(String label, String initial, ValueChanged<String> set, {String? Function(String)? validator, TextInputType? type, Key? key}) =>
+      Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(
+          key: key,
           initialValue: initial,
           keyboardType: type,
           decoration: InputDecoration(labelText: label),
@@ -132,41 +158,63 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
   @override
   Widget build(BuildContext context) {
     return FeatureScaffold(
-      title: 'Request a change',
+      title: 'Update my details',
       body: Form(
         key: _form,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           const SectionTitle('Contact'),
-          _field('Phone', _p.phone.isEmpty ? '' : '+${_p.phone}', (v) => _p.phone = normalisePhone(v) ?? v,
-              type: TextInputType.phone, validator: (v) => normalisePhone(v) == null ? 'Enter a valid phone' : null),
-          _field('Email', _p.email, (v) => _p.email = v.trim(),
-              type: TextInputType.emailAddress, validator: (v) => v.isEmpty || looksLikeEmail(v) ? null : 'Check the email'),
+          _field('Email', _email, (v) => _email = v,
+              type: TextInputType.emailAddress, validator: (v) => v.trim().isEmpty || looksLikeEmail(v) ? null : 'Check the email'),
+          _field('New phone number (leave empty to keep ${widget.current.phone.isEmpty ? 'it' : widget.current.phone})', '',
+              (v) => _phone = v.trim().isEmpty ? '' : (normalisePhone(v) ?? v),
+              type: TextInputType.phone, validator: (v) => v.trim().isEmpty || normalisePhone(v) != null ? null : 'Enter a valid phone'),
           const SectionTitle('Address'),
-          _field('Street / village', _p.addressLine1, (v) => _p.addressLine1 = v),
-          _field('Town / city', _p.city, (v) => _p.city = v),
-          _field('District / region', _p.district, (v) => _p.district = v),
+          _field('Street / village / town', _street, (v) => _street = v,
+              validator: (v) => v.trim().length >= 2 || (v.trim().isEmpty && widget.current.street.isEmpty) ? null : 'Enter your address'),
+          _field('District / region', _district, (v) => _district = v,
+              validator: (v) => v.trim().length >= 2 || (v.trim().isEmpty && widget.current.district.isEmpty) ? null : 'Enter your district'),
           const SectionTitle('Next of kin'),
-          _field('Name', _p.kinName, (v) => _p.kinName = v),
-          _field('Relationship', _p.kinRelationship, (v) => _p.kinRelationship = v),
-          _field('Phone', _p.kinPhone.isEmpty ? '' : '+${_p.kinPhone}', (v) => _p.kinPhone = normalisePhone(v) ?? v, type: TextInputType.phone),
+          const Text('Enter the phone number to send a next-of-kin change.', style: TextStyle(fontSize: 12, color: PivoColors.muted)),
+          const SizedBox(height: 8),
+          _field('Name', _kinName, (v) => _kinName = v),
+          _field('Relationship', _kinRel, (v) => _kinRel = v),
+          _field('Phone', '', (v) => _kinPhone = v.trim().isEmpty ? '' : (normalisePhone(v) ?? v), type: TextInputType.phone,
+              validator: (v) => v.trim().isEmpty || (normalisePhone(v) != null && _kinName.trim().length >= 2 && _kinRel.trim().length >= 2)
+                  ? null
+                  : 'Enter a valid phone, name and relationship'),
           const SectionTitle('Renewed identification (optional)'),
-          _field('New document number', '', (v) {
-            if (v.trim().isNotEmpty) _p.idNumber = v.trim();
-          }),
-          for (final k in IdTypes.requiredDocs(_p.idType))
+          DropdownButtonFormField<String>(
+            initialValue: _idType,
+            decoration: const InputDecoration(labelText: 'Document type'),
+            items: [for (final e in IdTypes.labels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+            onChanged: (v) => setState(() => _idType = v ?? _idType),
+          ),
+          const SizedBox(height: 12),
+          _field('New document number', '', (v) => _idNumber = v,
+              validator: (v) => v.trim().isEmpty ? null : IdTypes.validateNumber(_idType, v)),
+          if (IdTypes.needsExpiry(_idType))
             NavTile(
-              icon: _docs.containsKey(k) ? Icons.check_circle_rounded : Icons.add_a_photo_rounded,
-              color: _docs.containsKey(k) ? PivoColors.deposit : PivoColors.accent,
-              title: documentKindLabels[k] ?? k,
-              subtitle: _docs.containsKey(k) ? 'Ready to send' : 'Tap to add',
+              icon: Icons.event_rounded,
+              title: _idExpiry == null ? 'Expiry date' : 'Expires ${fmtDate(_idExpiry)}',
               onTap: () async {
-                final f = await pickDocumentImage(context, name: k);
-                if (f != null) setState(() => _docs[k] = f);
+                final now = DateTime.now();
+                final d = await showDatePicker(context: context, firstDate: now, lastDate: DateTime(now.year + 20), initialDate: now.add(const Duration(days: 365)));
+                if (d != null) setState(() => _idExpiry = d);
               },
             ),
-          TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note for staff (optional)'), maxLines: 2),
+          for (final k in _docKinds.entries)
+            NavTile(
+              icon: _docs.containsKey(k.key) ? Icons.check_circle_rounded : Icons.add_a_photo_rounded,
+              color: _docs.containsKey(k.key) ? PivoColors.deposit : PivoColors.accent,
+              title: k.value,
+              subtitle: _docs.containsKey(k.key) ? 'Ready to send' : 'Tap to add',
+              onTap: () async {
+                final f = await pickDocumentImage(context, name: k.key);
+                if (f != null) setState(() => _docs[k.key] = f);
+              },
+            ),
           const SizedBox(height: 16),
-          FilledButton(onPressed: _busy ? null : _submit, child: const Text('Send request')),
+          FilledButton(onPressed: _busy ? null : _submit, child: const Text('Send')),
         ]),
       ),
     );
@@ -174,23 +222,33 @@ class _ChangeRequestScreenState extends State<ChangeRequestScreen> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    final fields = _diff();
-    if (fields.isEmpty && _docs.isEmpty) {
+    final changes = _changes();
+    if (changes.isEmpty && _docs.isEmpty) {
       showToast(context, 'Nothing has changed.', warn: true);
       return;
     }
     final api = context.read<AppState>().api;
     setState(() => _busy = true);
+    var applied = 0, review = 0;
     final ok = await guard(context, () async {
-      final id = await api.requestProfileChange(fields, note: _note.text.trim());
-      for (final e in _docs.entries) {
-        await api.uploadChangeRequestDocument(id, e.key, e.value);
+      for (final e in changes.entries) {
+        final r = await api.requestProfileChange(e.key, e.value);
+        applied += r.applied.length;
+        review += r.requests.length;
       }
+      if (_docs.isNotEmpty) review += (await api.uploadProfileDocuments(_docs)).requests.length;
       return true;
-    }, success: 'Request sent. We will let you know once it is reviewed.');
+    });
     if (!mounted) return;
     setState(() => _busy = false);
-    if (ok == true) Navigator.pop(context, true);
+    if (ok == true) {
+      showToast(
+          context,
+          review > 0
+              ? 'Sent. ${applied > 0 ? 'Some changes are saved; ' : ''}staff will review the rest.'
+              : 'Your details are updated.');
+      Navigator.pop(context, true);
+    }
   }
 }
 
@@ -229,7 +287,7 @@ class SecurityScreen extends StatelessWidget {
                 if (pin == null || !context.mounted) return;
                 // Check the PIN with the gateway before storing it.
                 final ok = await guard(context, () async {
-                  await state.api.login(memberNo: state.memberNo, applicationId: state.memberNo == null ? state.applicationId : null, pin: pin, deviceKey: state.api.deviceKey!).then((r) => state.api.token = '${r['token']}');
+                  await state.verifyPin(pin);
                   return true;
                 });
                 if (ok != true || !context.mounted) return;

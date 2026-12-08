@@ -31,7 +31,7 @@ class SharesScreen extends StatelessWidget {
                 const SizedBox(height: 10),
                 InfoRow('Category', h.category == 'founder' ? 'Founder member' : 'Ordinary member'),
                 if (h.accountNo.isNotEmpty) InfoRow('Share account', h.accountNo),
-                if (h.pendingShares > 0) InfoRow('Awaiting approval', '${h.pendingShares} shares'),
+                if (h.pendingShares > 0) InfoRow('Awaiting payment or approval', '${h.pendingShares} shares'),
                 InfoRow('Limit for your category', '${h.maxShares} shares'),
                 InfoRow('You can still buy', '${h.headroom} shares'),
               ]),
@@ -50,7 +50,7 @@ class SharesScreen extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                    onPressed: () => StatementsScreen.open(context, StatementTarget(StatementAccountType.shares, h.accountId!, 'Shares ${h.accountNo}')),
+                    onPressed: () => StatementsScreen.open(context, StatementTarget(StatementAccountType.share, h.accountId!, 'Shares ${h.accountNo}')),
                     icon: const Icon(Icons.description_outlined),
                     label: const Text('Statement'),
                   ),
@@ -62,7 +62,7 @@ class SharesScreen extends StatelessWidget {
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
-                  title: Text(t.type, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text(t.typeLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text('${fmtDate(t.date)} · ${t.shares} shares'),
                   trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text(fmtMoney(t.amount), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -89,7 +89,7 @@ class SavingsScreen extends StatelessWidget {
     final body = AsyncBody<SavingsSummary>(
         load: api.savingsSummary,
         builder: (context, s, reload) {
-          final mine = s.accounts.where((a) => a.kind == 'member').toList();
+          final mine = s.accounts.where((a) => a.category == 'member' || a.category == 'other').toList();
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
@@ -98,9 +98,15 @@ class SavingsScreen extends StatelessWidget {
                   const Text('Total savings', style: TextStyle(color: PivoColors.muted)),
                   Text(fmtMoney(s.total, s.currency), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: PivoColors.accent900)),
                   const SizedBox(height: 10),
-                  Text('This month: ${fmtMoney(s.paidThisMonth)} of ${fmtMoney(s.monthlyMinimum)} minimum'),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(value: s.monthProgress, minHeight: 8, borderRadius: BorderRadius.circular(8)),
+                  if (s.minimumApplies) ...[
+                    Text('This month: ${fmtMoney(s.paidThisMonth)} of ${fmtMoney(s.monthlyMinimum)} minimum'),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(value: s.monthProgress, minHeight: 8, borderRadius: BorderRadius.circular(8)),
+                  ],
+                  if (s.interestTotal > 0) ...[
+                    const SizedBox(height: 8),
+                    InfoRow('Interest earned', fmtMoney(s.interestTotal, s.currency)),
+                  ],
                 ]),
               ),
               const SizedBox(height: 12),
@@ -196,17 +202,17 @@ class ObligationsScreen extends StatelessWidget {
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
-                  title: Text(item.label.isEmpty ? item.kind : item.label, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(item.settled
-                      ? 'Paid${item.paidAt != null ? ' ${fmtDate(item.paidAt)}' : ''}'
-                      : '${fmtMoney(item.outstanding)} · due ${fmtDate(item.dueDate)}'),
+                  title: Text(item.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(_subtitle(item)),
                   trailing: item.settled
-                      ? const StatusPill('Paid', color: PivoColors.deposit)
-                      : FilledButton(
-                          style: FilledButton.styleFrom(minimumSize: const Size(72, 36)),
-                          onPressed: () => _pay(context, item).then((_) => reload()),
-                          child: const Text('Pay'),
-                        ),
+                      ? StatusPill(_settledLabel(item), color: PivoColors.deposit)
+                      : item.payable || item.kind == 'shares' || item.kind == 'savings'
+                          ? FilledButton(
+                              style: FilledButton.styleFrom(minimumSize: const Size(72, 36)),
+                              onPressed: () => _pay(context, item).then((_) => reload()),
+                              child: const Text('Pay'),
+                            )
+                          : const StatusPill('Coming up', color: PivoColors.ochre),
                 ),
               ),
           ],
@@ -215,16 +221,37 @@ class ObligationsScreen extends StatelessWidget {
     );
   }
 
+  static String _settledLabel(Obligation o) => switch (o.status) {
+        'upcoming' => 'Not due',
+        'not_required' => 'Not required',
+        _ => o.kind == 'savings' ? 'Met' : 'Paid',
+      };
+
+  static String _subtitle(Obligation o) {
+    if (o.settled) {
+      return switch (o.kind) {
+        'shares' => 'You hold the minimum shares',
+        'savings' => 'This month\'s minimum is met',
+        _ => o.status == 'upcoming' && o.dueDate != null ? 'Due ${fmtDate(o.dueDate)}' : _settledLabel(o),
+      };
+    }
+    return switch (o.kind) {
+      'shares' => '${o.shares ?? 0} more share(s) needed · ${fmtMoney(o.outstanding)}',
+      'savings' => '${fmtMoney(o.outstanding)} more to save this month',
+      _ => o.payable
+          ? '${fmtMoney(o.outstanding)}${o.dueDate != null ? ' · due ${fmtDate(o.dueDate)}' : ''}${o.overdue ? ' · overdue' : ''}'
+          : 'Renews ${fmtDate(o.dueDate)}. You can pay once it is raised.',
+    };
+  }
+
   Future<void> _pay(BuildContext context, Obligation o) {
-    switch (o.purpose ?? o.kind) {
-      case 'share_purchase':
-      case 'share_minimum':
+    switch (o.kind) {
+      case 'shares':
         return openSharePurchase(context);
-      case 'savings_deposit':
-      case 'monthly_savings':
-        return openSavingsDeposit(context, savingsId: o.targetId);
+      case 'savings':
+        return openSavingsDeposit(context);
       default:
-        return payObligation(context, o.purpose ?? o.kind, obligation: o);
+        return payObligation(context, o.kind, obligation: o);
     }
   }
 }

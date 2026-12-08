@@ -39,8 +39,9 @@ class SupportScreen extends StatelessWidget {
                 child: ListTile(
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _ThreadScreen(id: e.id, subject: e.subject))),
                   title: Text(e.subject, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text('${fmtDateTime(e.updatedAt)}${e.lastMessage.isEmpty ? '' : ' · ${e.lastMessage}'}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: StatusPill(e.status, color: e.status == 'closed' ? PivoColors.muted : PivoColors.accent),
+                  subtitle: Text('${e.ref.isEmpty ? '' : '${e.ref} · '}${fmtDateTime(e.updatedAt)}${e.lastAuthor == 'staff' ? ' · new reply' : ''}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: StatusPill(e.statusLabel, color: e.done ? PivoColors.muted : PivoColors.accent),
                 ),
               ),
           ],
@@ -63,14 +64,7 @@ class _NewEnquiryScreenState extends State<_NewEnquiryScreen> {
   String _category = 'payments';
   bool _busy = false;
 
-  static const _categories = {
-    'payments': 'Payments & receipts',
-    'membership': 'Membership & registration',
-    'shares': 'Shares',
-    'savings': 'Savings',
-    'account': 'My account & app',
-    'other': 'Something else',
-  };
+  static const _categories = enquiryCategories;
 
   @override
   Widget build(BuildContext context) {
@@ -102,7 +96,7 @@ class _NewEnquiryScreenState extends State<_NewEnquiryScreen> {
             validator: (v) => (v ?? '').trim().length < 5 ? 'Tell us a little more' : null,
           ),
           const SizedBox(height: 4),
-          const Text('Do not include your PIN or mobile money PIN.', style: TextStyle(fontSize: 12, color: PivoColors.muted)),
+          const Text('Never include your PIN or card details.', style: TextStyle(fontSize: 12, color: PivoColors.muted)),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _busy
@@ -128,7 +122,7 @@ class _NewEnquiryScreenState extends State<_NewEnquiryScreen> {
 
 class _ThreadScreen extends StatefulWidget {
   const _ThreadScreen({required this.id, required this.subject});
-  final String id;
+  final int id;
   final String subject;
   @override
   State<_ThreadScreen> createState() => _ThreadScreenState();

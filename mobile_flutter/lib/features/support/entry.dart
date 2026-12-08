@@ -9,7 +9,6 @@ final List<FeatureEntry> supportEntries = [
     subtitle: 'Ask a question, track replies',
     icon: Icons.support_agent_rounded,
     section: FeatureSection.help,
-    applicantVisible: true,
     order: 20,
     builder: (_) => const SupportScreen(),
   ),

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../api/gateway_api.dart';
-import '../../models/json.dart';
 import '../../models/models.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
@@ -64,7 +63,8 @@ class _PayScreenState extends State<PayScreen> {
   final _amount = TextEditingController();
   final _payer = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  String _channel = PaymentChannel.mtn;
+  /// The member app takes card payments only (mobile money and bank transfer are not offered).
+  static const String _channel = PaymentChannel.card;
   late int _shares = widget.spec.minShares;
   bool _busy = false;
   PaymentTracker? _tracker;
@@ -94,24 +94,8 @@ class _PayScreenState extends State<PayScreen> {
     return s.fixedAmount ?? int.tryParse(_amount.text.replaceAll(RegExp(r'\D'), '')) ?? 0;
   }
 
-  String? _payerError(String v) {
-    switch (_channel) {
-      case PaymentChannel.mtn:
-      case PaymentChannel.airtel:
-        return normaliseUgMsisdn(v) == null ? 'Enter a Ugandan mobile number, e.g. 0772 123456' : null;
-      case PaymentChannel.card:
-        return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v.trim()) ? null : 'Enter the email for the receipt';
-      default:
-        return v.trim().length < 3 ? 'Enter the name on the paying account' : null;
-    }
-  }
-
-  String get _payerLabel => switch (_channel) {
-        PaymentChannel.mtn => 'MTN number to charge',
-        PaymentChannel.airtel => 'Airtel number to charge',
-        PaymentChannel.card => 'Email for the receipt',
-        _ => 'Name on the paying bank account',
-      };
+  String? _payerError(String v) =>
+      RegExp(r'^[^@\s]{1,64}@[^@\s]+\.[A-Za-z]{2,}$').hasMatch(v.trim()) ? null : 'Enter the email for the card receipt';
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
@@ -139,7 +123,7 @@ class _PayScreenState extends State<PayScreen> {
     if (ok != true || !mounted) return;
     final state = context.read<AppState>();
     setState(() => _busy = true);
-    final payer = PaymentChannel.isMobileMoney(_channel) ? normaliseUgMsisdn(_payer.text)! : _payer.text.trim();
+    final payer = _payer.text.trim().toLowerCase();
     final intent = await guard(
       context,
       () => state.api.createPayment(
@@ -244,35 +228,21 @@ class _PayScreenState extends State<PayScreen> {
             ],
           ],
           const SectionTitle('Pay with'),
-          for (final c in PaymentChannel.all)
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: RadioListTile<String>(
-                key: Key('channel-$c'),
-                value: c,
-                // ignore: deprecated_member_use
-                groupValue: _channel,
-                // ignore: deprecated_member_use
-                onChanged: (v) => setState(() {
-                  _channel = v!;
-                  _payer.clear();
-                }),
-                title: Text(PaymentChannel.label(c), style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(switch (c) {
-                  PaymentChannel.mtn || PaymentChannel.airtel => 'Approve the prompt on your phone',
-                  PaymentChannel.card => 'Pay on the secure card page',
-                  _ => 'Transfer with a payment reference',
-                }, style: const TextStyle(fontSize: 12)),
-              ),
+          const Card(
+            margin: EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              key: Key('channel-card'),
+              leading: Icon(Icons.credit_card_rounded),
+              title: Text('Visa / Mastercard', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('Pay on the secure card page', style: TextStyle(fontSize: 12)),
             ),
+          ),
           const SizedBox(height: 8),
           TextFormField(
             key: const Key('payer'),
             controller: _payer,
-            keyboardType: PaymentChannel.isMobileMoney(_channel)
-                ? TextInputType.phone
-                : (_channel == PaymentChannel.card ? TextInputType.emailAddress : TextInputType.name),
-            decoration: InputDecoration(labelText: _payerLabel),
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email for the receipt'),
             validator: (v) => _payerError(v ?? ''),
           ),
           const SizedBox(height: 20),
@@ -336,19 +306,8 @@ class PaymentProgressView extends StatelessWidget {
             ),
           ]),
         ),
-        if (i.channel == PaymentChannel.bank && i.bankInstructions.isNotEmpty && !i.isFinal) ...[
-          const SectionTitle('Bank transfer details'),
-          Panel(
-            child: Column(children: [
-              for (final e in i.bankInstructions.entries) InfoRow(_humanKey(e.key), jStr(e.value)),
-              const SizedBox(height: 6),
-              Text('Use the reference ${i.reference} exactly, so we can match your transfer.',
-                  style: const TextStyle(fontSize: 12, color: PivoColors.ochre, fontWeight: FontWeight.w600)),
-            ]),
-          ),
-        ],
         const SizedBox(height: 16),
-        if (i.channel == PaymentChannel.card && i.checkoutUrl != null && i.phase == PaymentPhase.awaitingPayer)
+        if (i.checkoutUrl != null && i.phase == PaymentPhase.awaitingPayer)
           OutlinedButton.icon(
             onPressed: () => onOpenCheckout?.call(i.checkoutUrl!),
             icon: const Icon(Icons.open_in_new_rounded),
@@ -377,11 +336,6 @@ class PaymentProgressView extends StatelessWidget {
     );
   }
 
-  static String _humanKey(String k) {
-    final s = k.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}').replaceAll('_', ' ');
-    return s.isEmpty ? k : s[0].toUpperCase() + s.substring(1).toLowerCase();
-  }
-
   (IconData, String, String) _copy(PaymentIntent i) {
     final timedOut = tracker.timedOut;
     switch (i.phase) {
@@ -389,17 +343,10 @@ class PaymentProgressView extends StatelessWidget {
         if (timedOut) {
           return (Icons.hourglass_bottom_rounded, 'Still waiting', 'We have not heard back yet. You can check again, or find this payment later in Payments.');
         }
-        return switch (i.channel) {
-          PaymentChannel.mtn || PaymentChannel.airtel => (
-              Icons.phone_iphone_rounded,
-              'Approve on your phone',
-              'Check your phone for the ${PaymentChannel.label(i.channel)} prompt and enter your mobile money PIN. Never share it.'
-            ),
-          PaymentChannel.card => (Icons.credit_card_rounded, 'Finish on the card page', 'Complete the payment on the secure card page. This screen updates by itself.'),
-          _ => (Icons.account_balance_rounded, 'Make the bank transfer', 'Transfer the amount using the details below. It is credited once the bank confirms it.'),
-        };
+        return (Icons.credit_card_rounded, 'Finish on the card page',
+            'Complete the payment on the secure card page. This screen updates by itself.');
       case PaymentPhase.confirming:
-        return (Icons.sync_rounded, 'Confirming your payment', 'We are confirming the payment with the provider.');
+        return (Icons.sync_rounded, 'Being checked', i.message ?? 'Your payment is being checked by the SACCO. Keep the reference ${i.reference}.');
       case PaymentPhase.crediting:
         return (Icons.downloading_rounded, 'Payment received', 'The provider confirmed your payment. We are crediting your account now — this is not complete yet.');
       case PaymentPhase.complete:
@@ -409,7 +356,7 @@ class PaymentProgressView extends StatelessWidget {
       case PaymentPhase.needsAttention:
         return (Icons.support_agent_rounded, 'Received — under review', 'We received your money but could not credit it automatically. Staff will complete it; keep the reference ${i.reference}.');
       case PaymentPhase.failed:
-        return (Icons.cancel_rounded, 'Payment not completed', i.message ?? 'No money was taken. You can try again.');
+        return (Icons.cancel_rounded, 'Payment not completed', i.failureReason ?? i.message ?? 'No money was taken. You can try again.');
     }
   }
 }

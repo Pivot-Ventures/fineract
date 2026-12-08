@@ -52,7 +52,7 @@ class MemberIdCard extends StatelessWidget {
           Text('Member no. ${card.memberNo}', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            _chip(card.category == 'founder' ? 'Founder member' : 'Ordinary member'),
+            if (card.schemeName.isNotEmpty) _chip(card.schemeName),
             _chip(memberStatusLabel(card.status)),
           ]),
           const SizedBox(height: 16),

@@ -23,13 +23,14 @@ class PaymentPurpose {
       };
 }
 
-/// Payment channels the member can choose.
+/// Payment channels. The gateway knows mtn, airtel, card and bank; the member app offers card
+/// only ([all]). The other labels stay so older payments in the history still read correctly.
 class PaymentChannel {
   static const mtn = 'mtn';
   static const airtel = 'airtel';
   static const card = 'card';
   static const bank = 'bank';
-  static const all = [mtn, airtel, card, bank];
+  static const all = [card];
 
   static String label(String c) => switch (c) {
         mtn => 'MTN Mobile Money',
@@ -48,7 +49,7 @@ enum PaymentPhase {
   /// created / pending: waiting for the payer (approve the prompt, finish the card page, make the transfer).
   awaitingPayer,
 
-  /// verifying: the gateway is confirming with the provider.
+  /// verifying: the provider says paid but the details do not match; held for staff to check.
   confirming,
 
   /// succeeded: the provider confirmed; crediting the account (not complete yet).
@@ -77,11 +78,12 @@ class PaymentIntent {
     this.channel = '',
     this.reference = '',
     this.checkoutUrl,
-    this.bankInstructions = const {},
     this.receiptNo,
     this.createdAt,
     this.message,
+    this.failureReason,
     this.targetId,
+    this.shares,
   });
 
   factory PaymentIntent.fromJson(Map j) {
@@ -95,11 +97,12 @@ class PaymentIntent {
       channel: jStr(m['channel']),
       reference: jStr(m['reference']),
       checkoutUrl: jStrOrNull(m['checkoutUrl']),
-      bankInstructions: jMap(m['bankInstructions']),
       receiptNo: jStrOrNull(m['receiptNo']),
       createdAt: jDate(m['createdAt']),
-      message: jStrOrNull(m['message'] ?? m['failureReason'] ?? m['reason']),
+      message: jStrOrNull(m['message']),
+      failureReason: jStrOrNull(m['failureReason']),
       targetId: jIntOrNull(m['targetId']),
+      shares: jIntOrNull(m['shares']),
     );
   }
 
@@ -111,11 +114,20 @@ class PaymentIntent {
   final String channel;
   final String reference;
   final String? checkoutUrl;
-  final Map<String, dynamic> bankInstructions;
   final String? receiptNo;
+
+  /// Epoch seconds from the gateway, as local time.
   final DateTime? createdAt;
+
+  /// The gateway's member-facing sentence for the status.
   final String? message;
+
+  /// Why it failed / expired / was reversed (only then).
+  final String? failureReason;
   final int? targetId;
+
+  /// Shares bought (share_purchase only).
+  final int? shares;
 
   PaymentPhase get phase => phaseOf(status);
 
@@ -142,7 +154,7 @@ class PaymentIntent {
 
   String get statusLabel => switch (phase) {
         PaymentPhase.awaitingPayer => 'Waiting for payment',
-        PaymentPhase.confirming => 'Confirming',
+        PaymentPhase.confirming => 'Being checked',
         PaymentPhase.crediting => 'Received · crediting',
         PaymentPhase.complete => 'Completed',
         PaymentPhase.pendingApproval => 'Awaiting approval',
@@ -159,10 +171,14 @@ class PaymentIntent {
       };
 }
 
-/// Payments (WS-B). Contract: docs/zera/PLATFORM.md "Payment intents".
+/// Payments (gateway app/routers/payments.py; docs/zera/PLATFORM.md "Payment intents").
+/// Intent view: {id, purpose, targetType, targetId, amount, currency, channel, payer (masked),
+/// status, message, reference, receiptNo, shares, checkoutUrl, bankInstructions, instructions,
+/// failureReason, createdAt, updatedAt, postedAt, expiresAt} (times in epoch seconds).
 extension PaymentsApi on GatewayApi {
-  /// ASSUMPTION: `payer` is a plain string — MSISDN (2567XXXXXXXX) for mobile money, email for
-  /// card, account holder name for bank (matches `payer_ref`).
+  /// POST /v1/payments {purpose, targetId?, amount (whole UGX), channel, payer, idempotencyKey}.
+  /// For card, `payer` is the receipt email; the answer carries `checkoutUrl`. Without targetId
+  /// the gateway picks the member's own savings / share account or the oldest open fee charge.
   Future<PaymentIntent> createPayment({
     required String purpose,
     int? targetId,
@@ -185,9 +201,10 @@ extension PaymentsApi on GatewayApi {
   Future<PaymentIntent> payment(String id) async =>
       PaymentIntent.fromJson(jMap(await request('GET', '/v1/payments/${Uri.encodeComponent(id)}')));
 
+  /// GET /v1/payments?status&purpose&limit&offset → {items, total}.
   Future<List<PaymentIntent>> payments({String? purpose, int limit = 50}) async {
     final d = await request('GET', '/v1/payments', query: {'purpose': purpose, 'limit': limit});
-    return jItems(d, ['items', 'payments']).map(PaymentIntent.fromJson).toList();
+    return jItems(d).map(PaymentIntent.fromJson).toList();
   }
 }
 

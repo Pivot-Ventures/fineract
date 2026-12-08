@@ -8,8 +8,6 @@ import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
 import '../documents/document_picker.dart';
-import '../documents/documents_api.dart';
-import '../documents/statements_screen.dart';
 import '../payments/payments_api.dart';
 import '../payments/payments_hub_screen.dart';
 import 'children_api.dart';
@@ -43,7 +41,7 @@ class ChildrenScreen extends StatelessWidget {
               NavTile(
                 icon: Icons.child_care_rounded,
                 title: c.name,
-                subtitle: '${fmtMoney(c.savingsBalance)} saved · ${c.shares} shares${c.status != 'active' ? ' · ${c.status}' : ''}',
+                subtitle: c.live ? '${fmtMoney(c.savingsBalance)} saved · ${c.shares} shares' : c.statusLabel,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChildDetailScreen(id: c.id, name: c.name))),
               ),
           ],
@@ -55,7 +53,7 @@ class ChildrenScreen extends StatelessWidget {
 
 class ChildDetailScreen extends StatelessWidget {
   const ChildDetailScreen({super.key, required this.id, required this.name});
-  final String id;
+  final int id;
   final String name;
   @override
   Widget build(BuildContext context) {
@@ -72,20 +70,24 @@ class ChildDetailScreen extends StatelessWidget {
             Panel(
               child: Column(children: [
                 InfoRow('Savings', fmtMoney(c.savingsBalance), bold: true),
-                InfoRow('Shares', '${c.shares} (${fmtMoney(c.shareValue)})'),
+                InfoRow('Shares', c.pendingShares > 0 ? '${c.shares} (+${c.pendingShares} pending)' : '${c.shares}'),
                 if (c.dateOfBirth != null) InfoRow('Date of birth', fmtDate(c.dateOfBirth)),
                 if (c.adultOn != null) InfoRow('Account moves to them on', fmtDate(c.adultOn)),
                 if (c.savingsAccountNo.isNotEmpty) InfoRow('Savings account', c.savingsAccountNo),
-                InfoRow('Status', c.status),
+                InfoRow('Status', c.statusLabel),
               ]),
             ),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: c.savingsId == null
+                  onPressed: !c.canDeposit || c.savingsTarget == null
                       ? null
-                      : () => openSavingsDeposit(context, savingsId: c.savingsId, purpose: PaymentPurpose.childSavingsDeposit, forWhom: c.name).then((_) => reload()),
+                      : () => openSavingsDeposit(context,
+                              savingsId: c.savingsTarget,
+                              purpose: jStr(c.payment['savingsPurpose'], PaymentPurpose.childSavingsDeposit),
+                              forWhom: c.name)
+                          .then((_) => reload()),
                   icon: const Icon(Icons.savings_rounded),
                   label: const Text('Deposit'),
                 ),
@@ -94,20 +96,19 @@ class ChildDetailScreen extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                  onPressed: c.shareAccountId == null
+                  onPressed: !c.canBuyShares || c.shareTarget == null
                       ? null
-                      : () => openSharePurchase(context, shareAccountId: c.shareAccountId, forWhom: c.name, owned: c.shares).then((_) => reload()),
+                      : () => openSharePurchase(context,
+                              shareAccountId: c.shareTarget,
+                              forWhom: c.name,
+                              owned: c.shares + c.pendingShares,
+                              pendingFirst: c.sharesFirstSubscription ? c.pendingShares : null)
+                          .then((_) => reload()),
                   icon: const Icon(Icons.pie_chart_rounded),
                   label: const Text('Buy shares'),
                 ),
               ),
             ]),
-            if (c.savingsId != null)
-              TextButton.icon(
-                onPressed: () => StatementsScreen.open(context, StatementTarget(StatementAccountType.childSavings, c.savingsId!, '${c.name} · savings')),
-                icon: const Icon(Icons.description_outlined),
-                label: const Text('Statement'),
-              ),
             const SectionTitle('Recent activity'),
             if (c.transactions.isEmpty) const Text('No transactions yet.', style: TextStyle(color: PivoColors.muted)),
             for (final t in c.transactions)
@@ -135,9 +136,9 @@ class _RegisterChildScreenState extends State<RegisterChildScreen> {
   final _form = GlobalKey<FormState>();
   final _first = TextEditingController();
   final _last = TextEditingController();
-  final _cert = TextEditingController();
+  final _middle = TextEditingController();
   DateTime? _dob;
-  String _gender = 'female';
+  String _idKind = 'birth_certificate';
   String _relationship = 'parent';
   UploadFile? _certificate;
   UploadFile? _guardianship;
@@ -151,6 +152,8 @@ class _RegisterChildScreenState extends State<RegisterChildScreen> {
         key: _form,
         child: ListView(padding: const EdgeInsets.all(16), children: [
           TextFormField(controller: _first, decoration: const InputDecoration(labelText: 'First name'), validator: _req),
+          const SizedBox(height: 12),
+          TextFormField(controller: _middle, decoration: const InputDecoration(labelText: 'Middle name (optional)')),
           const SizedBox(height: 12),
           TextFormField(controller: _last, decoration: const InputDecoration(labelText: 'Last name'), validator: _req),
           const SizedBox(height: 12),
@@ -167,14 +170,6 @@ class _RegisterChildScreenState extends State<RegisterChildScreen> {
           ),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _gender,
-            decoration: const InputDecoration(labelText: 'Gender'),
-            items: const [DropdownMenuItem(value: 'female', child: Text('Female')), DropdownMenuItem(value: 'male', child: Text('Male'))],
-            onChanged: (v) => setState(() => _gender = v!),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
             initialValue: _relationship,
             decoration: const InputDecoration(labelText: 'You are the child\'s'),
             items: const [
@@ -183,11 +178,21 @@ class _RegisterChildScreenState extends State<RegisterChildScreen> {
             ],
             onChanged: (v) => setState(() => _relationship = v!),
           ),
-          const SizedBox(height: 12),
-          TextFormField(controller: _cert, decoration: const InputDecoration(labelText: 'Birth certificate number (optional)')),
           const SectionTitle('Documents'),
-          _DocRow(label: 'Birth certificate', file: _certificate, onPick: () async {
-            final f = await pickDocumentImage(context, name: 'birth_certificate');
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _idKind,
+            decoration: const InputDecoration(labelText: 'Child\'s identity document'),
+            items: const [
+              DropdownMenuItem(value: 'birth_certificate', child: Text('Birth certificate')),
+              DropdownMenuItem(value: 'national_id', child: Text('National ID')),
+              DropdownMenuItem(value: 'passport', child: Text('Passport')),
+            ],
+            onChanged: (v) => setState(() => _idKind = v!),
+          ),
+          const SizedBox(height: 8),
+          _DocRow(label: 'Photo or PDF of the document', file: _certificate, onPick: () async {
+            final f = await pickDocumentImage(context, name: _idKind);
             if (f != null) setState(() => _certificate = f);
           }),
           if (_relationship == 'guardian')
@@ -207,21 +212,19 @@ class _RegisterChildScreenState extends State<RegisterChildScreen> {
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     if (_dob == null) return showToast(context, 'Choose the date of birth', error: true);
-    if (_certificate == null) return showToast(context, 'Add a photo of the birth certificate', error: true);
+    if (_certificate == null) return showToast(context, 'Add a photo of the child\'s identity document', error: true);
     if (_relationship == 'guardian' && _guardianship == null) return showToast(context, 'Add proof of guardianship', error: true);
     final api = context.read<AppState>().api;
     setState(() => _busy = true);
     final ok = await guard(context, () async {
-      final id = await api.registerChild(
+      await api.registerChild(
         firstName: _first.text.trim(),
+        middleName: _middle.text.trim().isEmpty ? null : _middle.text.trim(),
         lastName: _last.text.trim(),
         dateOfBirth: _dob!,
-        gender: _gender,
         relationship: _relationship,
-        birthCertificateNo: _cert.text.trim().isEmpty ? null : _cert.text.trim(),
+        documents: {_idKind: _certificate!, if (_relationship == 'guardian' && _guardianship != null) 'guardianship_proof': _guardianship!},
       );
-      await api.uploadChildDocument(id, 'birth_certificate', _certificate!);
-      if (_guardianship != null) await api.uploadChildDocument(id, 'guardianship_proof', _guardianship!);
       return true;
     }, success: 'Child registered. We will confirm once verified.');
     if (!mounted) return;
