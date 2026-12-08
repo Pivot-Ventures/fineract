@@ -172,4 +172,49 @@ async function deliver(job, deps) {
   return summarize(job.type, rows, reason);
 }
 
-module.exports = { deliver, sendSms, sendWhatsApp, phoneKey, record };
+/* The one fixed OTP text. It is not a template: nobody can edit it, and it is never stored or logged. */
+function otpText(config, code) {
+  return config.otpBrand + ": your verification code is " + code + ". It expires in " + config.otpTtlMinutes +
+    " minutes. Never share it with anyone, including Scheme staff.";
+}
+
+/**
+ * job: { phone (E.164), code, purpose }. SMS only (WhatsApp needs pre-approved templates).
+ * Counted against a separate per-destination bucket (ALERTS_OTP_PER_HOUR) and the global daily cap.
+ * The delivery row holds the masked phone and the message length, never the code.
+ */
+async function deliverOtp(job, deps) {
+  const config = deps.config;
+  const quota = await deps.store.consumeQuota(phoneKey("otp:" + job.phone), {
+    perPhoneHourly: config.otpPerDestinationHourly,
+    dailyCap: config.dailyCap
+  });
+  let row;
+  if (!quota.ok) {
+    row = record({ type: "otp", source: "service", status: "skipped", error: quota.reason, phone: job.phone });
+  } else {
+    const message = otpText(config, job.code);
+    const base = { type: "otp", source: "service", channel: "sms", provider: "africastalking", phone: job.phone, length: message.length };
+    if (!config.smsLive) {
+      row = record(Object.assign(base, { status: "dry_run", dryRun: true }));
+    } else {
+      const secrets = [config.at.apiKey, config.serviceKey, job.code];
+      try {
+        const parsed = at.parseSmsResponse(await deps.http(at.buildSmsRequest({
+          username: config.at.username, apiKey: config.at.apiKey, from: config.at.senderId,
+          to: job.phone, message: message, baseUrl: config.at.baseUrl
+        })));
+        row = record(Object.assign(base, { status: parsed.ok ? "sent" : "failed", providerId: parsed.providerId, error: scrub(parsed.error, secrets) }));
+      } catch (err) {
+        row = record(Object.assign(base, { status: "failed", error: scrub(err.name === "TimeoutError" ? "provider timed out" : err.message, secrets) }));
+      }
+    }
+  }
+  logLine(deps.log, row);
+  await deps.store.appendDeliveries([row]);
+  const out = summarize("otp", [row], quota.ok ? "" : quota.reason);
+  out.limited = !quota.ok && /hourly/.test(quota.reason || "");
+  return out;
+}
+
+module.exports = { deliver, deliverOtp, otpText, sendSms, sendWhatsApp, phoneKey, record };

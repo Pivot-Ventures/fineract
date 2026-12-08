@@ -3,16 +3,18 @@
 const { loadConfig, healthBody, settingsBody, CHANNELS } = require("./config");
 const { createFileStore } = require("./store");
 const { createAuth } = require("./auth");
-const { deliver, record } = require("./dispatch");
+const { deliver, deliverOtp, record } = require("./dispatch");
 const { staffFacts } = require("./fineract");
-const { normalizePhone, maskPhone } = require("./phone");
+const { normalizePhone, normalizeOtpPhone, maskPhone } = require("./phone");
 const { buildContext, unknownTokens } = require("./render");
 const { TYPES } = require("./templates");
 const { defaultHttp } = require("./http");
 
 /* Caddy strips /alerts/api, so the service normally sees /v1/...; the long form still works direct. */
 const PREFIXES = ["/v1", "/alerts/api/v1"];
-const SERVICE_TYPES = ["transfer", "loan_repay", "pin", "activation", "mobile_blocked"];
+/* Staff-only types (Fineract-sourced facts): deposit, withdrawal, loan_disburse. Everything else is gateway-sent. */
+const SERVICE_TYPES = TYPES.filter(function (type) { return ["deposit", "withdrawal", "loan_disburse"].indexOf(type) < 0; });
+const OTP_PURPOSES = ["registration", "profile", "recovery", "login"];
 const RATE_WINDOW_MS = 60 * 1000;
 
 function bad(message, status) {
@@ -98,9 +100,24 @@ function sanitizeServiceEvent(body, config) {
       account: text(context.account, "context.account", 32, /^[A-Za-z0-9 -]+$/),
       reference: text(context.reference, "context.reference", 40, /^[A-Za-z0-9 _./-]+$/),
       memberName: text(context.memberName, "context.memberName", 60, /^[^\u0000-\u001f\u007f{}[\]]+$/),
+      headline: text(context.headline, "context.headline", 100, /^[^\u0000-\u001f\u007f{}[\]<>]+$/),
+      date: text(context.date, "context.date", 10, /^\d{4}-\d{2}-\d{2}$/),
       currency: "UGX"
     }
   };
+}
+
+/* POST /v1/otp (service only): { phone, purpose, code }. Never logged, never stored, never in a template. */
+function sanitizeOtp(body, config) {
+  if (body.phone === undefined || body.phone === null || body.phone === "") {
+    if (body.email) throw bad("email codes are sent by the member gateway (SMTP), not by this service");
+    throw bad("phone is required");
+  }
+  const purpose = clip(body.purpose || "registration", 20);
+  if (OTP_PURPOSES.indexOf(purpose) < 0) throw bad("purpose must be one of " + OTP_PURPOSES.join(", "));
+  const code = typeof body.code === "string" || typeof body.code === "number" ? String(body.code).trim() : "";
+  if (!/^\d{4,8}$/.test(code)) throw bad("code must be 4 to 8 digits");
+  return { phone: normalizeOtpPhone(body.phone, config.otpCountries), purpose: purpose, code: code };
 }
 
 function readBody(req) {
@@ -155,6 +172,7 @@ function stripPrefix(pathname) {
 function match(method, route) {
   if (route === "/health" && method === "GET") return { name: "health" };
   if (route === "/events" && method === "POST") return { name: "events" };
+  if (route === "/otp" && method === "POST") return { name: "otp" };
   if (route === "/templates" && method === "GET") return { name: "templates.list", admin: true };
   if (route === "/deliveries" && method === "GET") return { name: "deliveries", admin: true };
   if (route === "/settings" && method === "GET") return { name: "settings", admin: true };
@@ -291,6 +309,16 @@ function createApp(overrides) {
         send(res, 200, result);
         return;
       }
+      if (matched.name === "otp") {
+        if (principal.kind !== "service") {
+          send(res, 403, { error: "forbidden", required: "service key" });
+          return;
+        }
+        const job = sanitizeOtp(await readJson(req), config);
+        const result = await deliverOtp(job, { store: store, http: http, config: config, log: log });
+        send(res, result.limited ? 429 : 200, result);
+        return;
+      }
       if (matched.name === "settings") {
         send(res, 200, settingsBody(config));
         return;
@@ -345,4 +373,4 @@ function createApp(overrides) {
   };
 }
 
-module.exports = { createApp, sanitizeTemplate, sanitizeServiceEvent, SERVICE_TYPES };
+module.exports = { createApp, sanitizeTemplate, sanitizeServiceEvent, sanitizeOtp, SERVICE_TYPES, OTP_PURPOSES };

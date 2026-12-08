@@ -34,6 +34,37 @@ function normalizePhone(raw, extraPrefixes) {
   throw reject();
 }
 
+/* ISO 3166 alpha-2 -> E.164 calling code, for ALERTS_OTP_COUNTRIES. "US" (+1) also admits Canada and the Caribbean. */
+const CALLING_CODES = {
+  UG: "256", KE: "254", TZ: "255", RW: "250", BI: "257", SS: "211", CD: "243", ET: "251", SO: "252",
+  NG: "234", GH: "233", ZA: "27", ZM: "260", ZW: "263", MW: "265", GB: "44", IE: "353", US: "1", CA: "1",
+  AE: "971", SA: "966", QA: "974", IN: "91", CN: "86", DE: "49", FR: "33", NL: "31", SE: "46", NO: "47",
+  DK: "45", AU: "61", NZ: "64", BE: "32", CH: "41", IT: "39", ES: "34"
+};
+
+/**
+ * OTP destinations only (foreign nationals register too): a Ugandan mobile in any accepted form,
+ * or a number in full international form (+ or 00) whose calling code belongs to an allowed country.
+ * Returns E.164 (+...) or throws 400.
+ */
+function normalizeOtpPhone(raw, countries) {
+  const allowed = (countries || []).filter(function (iso) { return CALLING_CODES[iso]; });
+  if (allowed.indexOf("UG") >= 0) {
+    try { return normalizePhone(raw, []); } catch (err) { /* not Ugandan: try the others */ }
+  }
+  let compact = String(raw == null ? "" : raw).trim().replace(/[\s().-]/g, "");
+  if (compact.startsWith("+")) compact = compact.slice(1);
+  else if (compact.startsWith("00")) compact = compact.slice(2);
+  else throw reject("phone must be a Ugandan mobile or a number in international (+) form from an allowed country");
+  if (!/^\d{8,15}$/.test(compact)) throw reject("phone must be a valid E.164 number");
+  const ok = allowed.some(function (iso) {
+    const code = CALLING_CODES[iso];
+    return iso !== "UG" && compact.startsWith(code) && compact.length - code.length >= 6;
+  });
+  if (!ok) throw reject("phone country is not allowed for verification codes");
+  return "+" + compact;
+}
+
 /* +256772123456 -> +2567****456 */
 function maskPhone(phone) {
   const text = String(phone || "");
@@ -50,4 +81,4 @@ function maskDigits(text) {
   });
 }
 
-module.exports = { normalizePhone, maskPhone, maskDigits };
+module.exports = { normalizePhone, normalizeOtpPhone, maskPhone, maskDigits, CALLING_CODES };
