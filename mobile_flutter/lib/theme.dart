@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'brand/brand.dart';
 
@@ -50,6 +51,8 @@ ThemeData buildAppTheme() {
   );
   return ThemeData(
     useMaterial3: true,
+    // Web: bundled font (no font CDN). Phones keep their system font.
+    fontFamily: kIsWeb ? 'AppRoboto' : null,
     colorScheme: base.copyWith(
       primary: PivoColors.accent,
       secondary: PivoColors.good,

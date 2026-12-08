@@ -1,5 +1,5 @@
 name: pivosacc
-description: "Pivosacc member banking — native Flutter (Material 3)"
+description: "Member app (Zera Covenant Scheme / Pivosacc): web portal, Android and iOS"
 publish_to: "none"
 version: 1.1.0+14
 
@@ -36,3 +36,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/billers/
+    - assets/brand/
+  # Bundled so the web portal never fetches Roboto from a font CDN (Apache 2.0, see assets/fonts).
+  fonts:
+    - family: AppRoboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Roboto-Black.ttf
+          weight: 900

@@ -1,11 +1,11 @@
 {
-    "name": "pivosacc",
-    "short_name": "pivosacc",
+    "name": "Member portal",
+    "short_name": "Members",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Member registration, savings, shares and payments.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
