@@ -173,8 +173,11 @@ def test_support_thread_sla_assignment_and_privacy(wsg, monkeypatch):
     h2 = enrol(c, client_id=2, member_no="000000002", device="f" * 43)
     e = c.post("/v1/support/enquiries", json={"subject": "Payment not showing", "category": "payments",
                                                "message": "I paid 50,000 by MTN yesterday."}, headers=h).json()
-    assert e["ref"].startswith("ENQ-") and e["status"] == "open" and e["memberName"] == "Grace Nakato"
-    assert not e["overdue"] and len(e["messages"]) == 1
+    assert e["ref"].startswith("ENQ-") and e["status"] == "open" and len(e["messages"]) == 1
+    # Members never see queue fields.
+    for staff_only in ("assignee", "priority", "slaDueAt", "overdue", "clientId", "memberNo", "memberName"):
+        assert staff_only not in e
+        assert staff_only not in c.get("/v1/support/enquiries", headers=h).json()["items"][0]
     # attachment: sniffed type, size cap, ownership
     up = lambda data, hdrs: c.post(f"/v1/support/enquiries/{e['id']}/attachments", content=data,
                                    headers=dict(hdrs, **{"X-Filename": "receipt"}))

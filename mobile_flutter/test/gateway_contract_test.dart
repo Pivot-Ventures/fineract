@@ -68,6 +68,16 @@ void main() {
       expect(a.overdue, isTrue);
       expect(a.outstanding, 40000);
       expect(a.payAmount, 20000, reason: 'oldest charge first, exact amount');
+
+      final two = Obligations(body(sub: {
+        'status': 'overdue', 'amount': 20000, 'outstanding': 20000, 'arrears': 15000,
+        'dueCharges': [
+          {'chargeId': 71, 'dueDate': '2026-01-01', 'amount': 15000},
+          {'chargeId': 88, 'dueDate': '2027-01-01', 'amount': 20000},
+        ],
+      })).byKind('annual_subscription')!;
+      expect(two.payAmount, 15000);
+      expect(two.targetId, 71, reason: 'pays the oldest charge by id, one at a time');
     });
 
     test('minimum shares and monthly savings', () {

@@ -606,6 +606,7 @@ class FakeBackend {
     if (m == 'GET' && p == '/v1/statements.pdf') {
       final type = q['accountType'];
       if (!const ['savings', 'share', 'loan'].contains(type)) return _err(422, 'bad_account_type', 'accountType must be savings, share or loan.');
+      if (q['childId'] != null && type == 'loan') return _err(422, 'bad_account_type', "Children's statements cover savings and shares.");
       return _pdf('Statement $type ${q['from']}..${q['to']}');
     }
     if ((x = match(r'/v1/statements/institution/(\d+)\.pdf')) != null && m == 'GET') {
@@ -744,7 +745,7 @@ class FakeBackend {
       }
       final t = _now();
       final e = <String, dynamic>{
-        'id': enquiries.length + 1, 'subject': b['subject'], 'category': b['category'] ?? 'other', 'status': 'open', 'priority': 'normal',
+        'id': enquiries.length + 1, 'subject': b['subject'], 'category': b['category'] ?? 'other', 'status': 'open',
         'createdAt': t, 'updatedAt': t, 'lastMessageAt': t, 'lastAuthor': 'member',
         'messages': <Map<String, dynamic>>[
           {'id': 1, 'author': 'member', 'body': b['message'], 'internal': false, 'createdAt': t, 'attachments': []},
@@ -939,6 +940,7 @@ class FakeBackend {
       'minRequired': 1,
       'maxAllowed': _maxShares(member),
       'kind': kind,
+      'purchasesOpen': true,
       'accounts': [
         {
           'id': acc['id'], 'accountNo': '00000070${acc['id']}', 'product': kind == 'founder' ? 'Founder shares' : 'Ordinary shares', 'productId': 1,
@@ -979,6 +981,7 @@ class FakeBackend {
         'status': subStatus, 'amount': 20000, 'renewalMonths': 12, 'graceDays': 30, 'periodStart': sub > 0 ? '2027-01-01' : '2026-01-01',
         'periodEnd': sub > 0 ? '2027-12-31' : '2026-12-31', 'dueDate': '2027-01-01', 'graceEndsOn': '2027-01-31',
         'renewalDate': sub > 0 ? '2027-01-01' : '2028-01-01', 'outstanding': sub, 'arrears': 0,
+        'dueCharges': [if (sub > 0) {'chargeId': 902, 'dueDate': '2027-01-01', 'amount': sub}],
       },
       'shares': {'held': held, 'pending': acc['pending'], 'required': 1, 'limit': _maxShares(member), 'kind': member['category'], 'unitPrice': 50000, 'status': held < 1 ? 'below_minimum' : 'ok'},
       'savings': {

@@ -882,6 +882,16 @@ async def member_detail(org_id: int, ctx: MemberContext = Depends(member_ctx)):
     return detail
 
 
+def is_signatory_of(org_id: int, client_id: int) -> bool:
+    """True when the member is an active signatory or representative of a live (not rejected) institution.
+    Used by the Statements module before it renders an institution statement PDF for a member."""
+    org = _row("SELECT status FROM institutions_orgs WHERE id=?", (int(org_id),))
+    if not org or org["status"] == "rejected":
+        return False
+    p = person(int(org_id), int(client_id))
+    return bool(p and (p["signatory"] or p["representative"]))
+
+
 async def institution_statement(org_id: int, start: str | None = None, end: str | None = None) -> dict:
     """Statement data for an institution (also used by the Statements module's PDF renderer)."""
     org = org_row(org_id)
@@ -889,10 +899,12 @@ async def institution_statement(org_id: int, start: str | None = None, end: str 
     accounts = []
     if org["savings_id"]:
         accounts.append(await account_statement(org["savings_id"], start, end))
+    signatories = [p["name"] for p in await _people_view(people(org["id"]), staff=True) if p["signatory"]]
     return {"institution": {"id": org["id"], "name": org["name"], "kind": org["kind"], "category": org["category"],
-                            "registrationNo": org["registration_no"], "status": org["status"]},
+                            "registrationNo": org["registration_no"], "status": org["status"],
+                            "clientId": org["fineract_client_id"]},
             "from": start, "to": end, "generatedOn": today_local(), "accounts": accounts,
-            "shares": await share_summary(org["share_id"])}
+            "signatories": signatories, "shares": await share_summary(org["share_id"])}
 
 
 @router.post("/v1/institutions/{org_id}/documents")

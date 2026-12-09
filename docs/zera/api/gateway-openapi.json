@@ -12053,7 +12053,7 @@
     "/v1/payments/callbacks/{channel}": {
       "post": {
         "description": "Provider notification. Authenticated (signature / allowlist), then only used as a trigger to\nre-query the provider. Duplicates are harmless: posting is idempotent.",
-        "operationId": "provider_callback_v1_payments_callbacks__channel__put",
+        "operationId": "provider_callback_v1_payments_callbacks__channel__post",
         "parameters": [
           {
             "in": "path",
@@ -12089,7 +12089,7 @@
       },
       "put": {
         "description": "Provider notification. Authenticated (signature / allowlist), then only used as a trigger to\nre-query the provider. Duplicates are harmless: posting is idempotent.",
-        "operationId": "provider_callback_v1_payments_callbacks__channel__put",
+        "operationId": "provider_callback_v1_payments_callbacks__channel__post",
         "parameters": [
           {
             "in": "path",
@@ -13188,6 +13188,7 @@
     },
     "/v1/statements.pdf": {
       "get": {
+        "description": "The member's own account, or (with childId) an account of a child the member is an active guardian of.",
         "operationId": "member_statement_v1_statements_pdf_get",
         "parameters": [
           {
@@ -13238,6 +13239,22 @@
                 }
               ],
               "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "childId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Childid"
             }
           },
           {

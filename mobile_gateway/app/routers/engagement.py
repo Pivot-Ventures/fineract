@@ -381,15 +381,19 @@ def _enq_ref(i: int) -> str:
     return f"ENQ-{i:06d}"
 
 
-def _enquiry_view(e, messages: bool = False, include_internal: bool = False) -> dict:
-    t = now()
-    overdue = (e["first_response_at"] is None and e["status"] in ("open", "in_progress") and t > e["sla_due_at"])
-    out = {"id": e["id"], "ref": _enq_ref(e["id"]), "clientId": e["client_id"], "memberNo": e["member_no"],
-           "memberName": e["member_name"], "subject": e["subject"], "category": e["category"], "status": e["status"],
-           "priority": e["priority"], "assignee": e["assignee"], "createdAt": iso(e["created_at"]),
-           "updatedAt": iso(e["updated_at"]), "firstResponseAt": iso(e["first_response_at"]),
-           "slaDueAt": iso(e["sla_due_at"]), "overdue": overdue, "lastMessageAt": iso(e["last_message_at"]),
+def _enquiry_view(e, messages: bool = False, include_internal: bool = False, staff: bool | None = None) -> dict:
+    """staff defaults to include_internal. Members never see queue fields (assignee, priority, SLA, member ids)."""
+    staff = include_internal if staff is None else staff
+    out = {"id": e["id"], "ref": _enq_ref(e["id"]), "subject": e["subject"], "category": e["category"],
+           "status": e["status"], "createdAt": iso(e["created_at"]), "updatedAt": iso(e["updated_at"]),
+           "firstResponseAt": iso(e["first_response_at"]), "lastMessageAt": iso(e["last_message_at"]),
            "lastAuthor": e["last_author"]}
+    if staff:
+        t = now()
+        overdue = (e["first_response_at"] is None and e["status"] in ("open", "in_progress") and t > e["sla_due_at"])
+        out.update({"clientId": e["client_id"], "memberNo": e["member_no"], "memberName": e["member_name"],
+                    "priority": e["priority"], "assignee": e["assignee"], "slaDueAt": iso(e["sla_due_at"]),
+                    "overdue": overdue})
     if messages:
         with store().conn() as c:
             msgs = c.execute("SELECT * FROM engagement_messages WHERE enquiry_id=? ORDER BY id", (e["id"],)).fetchall()
@@ -549,7 +553,7 @@ async def staff_enquiries(status: str = "", assignee: str = "", q: str = "", ove
     with store().conn() as c:
         rows = c.execute("SELECT * FROM engagement_enquiries ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 "
                          "ELSE 2 END, last_message_at DESC").fetchall()
-    views = [_enquiry_view(e) for e in rows]
+    views = [_enquiry_view(e, staff=True) for e in rows]
     counts = {s: sum(1 for v in views if v["status"] == s) for s in ENQ_STATUSES}
     counts["overdue"] = sum(1 for v in views if v["overdue"])
     q = q.strip().lower()

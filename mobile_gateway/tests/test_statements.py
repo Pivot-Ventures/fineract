@@ -121,24 +121,29 @@ def test_staff_statement_is_audited(wsg):
     assert row["actor"] == "staff:officer" and row["client_id"] == 2
 
 
-def test_institution_statement_uses_ws_e_contract(wsg, monkeypatch):
+def test_institution_statement_contract(wsg, monkeypatch):
     c, _, _ = wsg
     h = enrol(c)
     assert c.get("/v1/admin/statements/institution/5.pdf", headers=STAFF["officer"]).status_code == 404
     fake = types.ModuleType("app.routers.institutions")
 
     async def institution_statement(inst_id, start, end):
-        return {"name": "Kampala Youth Fellowship", "accountNo": "INS-0005", "openingBalance": 100000,
-                "closingBalance": 160000, "signatories": ["Grace Nakato", "Peter Ssali"],
-                "transactions": [{"date": [2026, 11, 2], "description": "Group deposit", "credit": True,
-                                  "amount": 60000, "runningBalance": 160000}]}
+        return {"institution": {"id": 5, "name": "Kampala Youth Fellowship", "clientId": 40},
+                "signatories": ["Grace Nakato", "Peter Ssali"], "shares": None,
+                "accounts": [{"accountNo": "INS-0005", "product": "Institution savings", "currency": "UGX",
+                              "openingBalance": 100000, "closingBalance": 160000, "credits": 60000, "debits": 0,
+                              "transactions": [{"id": 1, "date": "2026-11-02", "type": "Deposit",
+                                                "note": "Group deposit", "credit": True, "amount": 60000,
+                                                "runningBalance": 160000}]}]}
     fake.institution_statement = institution_statement
     fake.is_signatory_of = lambda inst_id, client_id: client_id == 1 and inst_id == 5
     monkeypatch.setitem(sys.modules, "app.routers.institutions", fake)
     import app.routers as routers_pkg
     monkeypatch.setattr(routers_pkg, "institutions", fake, raising=False)
-    text = pdf_text(c.get("/v1/admin/statements/institution/5.pdf?from=2026-01-01&to=2026-12-31", headers=STAFF["officer"]))
+    text = " ".join(pdf_text(c.get("/v1/admin/statements/institution/5.pdf?from=2026-01-01&to=2026-12-31",
+                                   headers=STAFF["officer"])).split())
     assert "Kampala Youth Fellowship" in text and "Group deposit" in text and "160,000" in text
+    assert "Grace Nakato" in text
     assert c.get("/v1/statements/institution/5.pdf", headers=h).status_code == 200
     assert c.get("/v1/statements/institution/6.pdf", headers=h).status_code == 404
 

@@ -213,7 +213,13 @@ def subscription_status(cfg: dict, today: date, joined: date | None, charges: li
         d = fdate(c.get("dueDate"))
         if d:
             by_due.setdefault(d, []).append(c)
-    out = {"amount": fee, "renewalMonths": months, "graceDays": grace}
+    # Each unpaid subscription charge, oldest first. A payment settles one charge, so the app pays
+    # dueCharges[0] (targetId = its id) and then the next; when the list is empty but the current
+    # period is owed, a payment with no targetId raises this period's charge first.
+    unpaid = sorted((c for c in mine if not charge_paid(c)), key=lambda c: (fdate(c.get("dueDate")) or date.max, c.get("id") or 0))
+    out = {"amount": fee, "renewalMonths": months, "graceDays": grace,
+           "dueCharges": [{"chargeId": c.get("id"), "dueDate": iso(fdate(c.get("dueDate"))),
+                           "amount": float(c.get("amountOutstanding") or 0)} for c in unpaid]}
     if joined is None:
         return {**out, "status": "not_due", "periodStart": None, "periodEnd": None, "dueDate": None,
                 "graceEndsOn": None, "renewalDate": None, "outstanding": 0, "arrears": 0}
@@ -440,6 +446,16 @@ async def member_records(cid: int, client: dict | None = None):
     accounts = await core().get(f"/clients/{int(cid)}/accounts") or {}
     savings = await savings_details(accounts)
     return client, charges, accounts, savings
+
+
+async def raise_current_subscription(cid: int, today: date | None = None) -> bool:
+    """Raise this period's subscription charge for one member now (instead of waiting for the daily
+    job), e.g. when the member pays before the job has run. True when a charge was raised."""
+    cfg, today = scheme.get(), today or local_today()
+    client, charges, _, savings = await member_records(cid)
+    if not cfg["fees"]["appliesTo"].get(member_type(cfg, client, savings), True):
+        return False
+    return bool(await ensure_subscription(cfg, today, client, charges))
 
 
 async def all_active_clients():
@@ -676,14 +692,18 @@ def map_share_account(cfg: dict, d: dict) -> dict:
     purchases = [map_purchase(p) for p in d.get("purchasedShares") or [] if (p.get("type") or {}).get("id") != 700]
     approved = int(summary.get("totalApprovedShares") or sum(
         p["shares"] * (-1 if p["type"] == "redeem" else 1) for p in purchases if p["status"] == "approved"))
-    unit = float(d.get("currentMarketPrice") or cfg["shares"]["unitPrice"])
+    # One price everywhere: the scheme unit price (payments charge it and posting refuses a Fineract
+    # product price that differs). A mismatch is flagged so the app can say purchases are paused.
+    unit = float(cfg["shares"]["unitPrice"])
+    market = d.get("currentMarketPrice")
+    mismatch = market is not None and int(round(float(market))) != int(unit)
     paid_up = sum(p["amount"] * (-1 if p["type"] == "redeem" else 1) for p in purchases if p["status"] == "approved")
     kind = share_kind(cfg, d.get("productId"))
     return {
         "id": d.get("id"), "accountNo": d.get("accountNo"), "product": d.get("productName"),
         "productId": d.get("productId"), "kind": kind, "status": st.get("value"), "active": bool(st.get("active")),
         "shares": approved, "pendingShares": int(summary.get("totalPendingForApprovalShares") or 0),
-        "unitPrice": unit, "value": approved * unit, "paidUp": paid_up,
+        "unitPrice": unit, "value": approved * unit, "paidUp": paid_up, "priceMismatch": mismatch,
         "limit": cfg["shares"]["maxShares"][kind],
         "purchases": sorted([p for p in purchases if p["status"] != "pending"], key=lambda p: (p["date"] or "", p["id"] or 0)),
         "pending": [p for p in purchases if p["status"] == "pending"],
@@ -727,6 +747,7 @@ async def my_shares(ctx: MemberContext = Depends(member_ctx)):
         "maxAllowed": cfg["shares"]["maxShares"][kind],
         "kind": kind,
         "accounts": out,
+        "purchasesOpen": not any(a["priceMismatch"] for a in out if a["active"]),
         "pendingPayments": pending_intents(ctx.client_id, ("share_purchase",)),
     }
 

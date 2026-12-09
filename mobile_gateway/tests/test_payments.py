@@ -144,7 +144,7 @@ class FakeCore:
             if parts[2] == "charges" and len(parts) == 3:
                 items = [{"id": c["id"], "chargeId": c["chargeId"], "amount": c["amount"],
                           "amountOutstanding": c["amount"] - c["paid"], "isPaid": c["paid"] >= c["amount"],
-                          "isWaived": False, "dueDate": [2026, 12, 1]}
+                          "isWaived": False, "dueDate": c.get("dueDate", [2026, 12, 1])}
                          for c in self.charges.values() if c["clientId"] == cid]
                 return httpx.Response(200, json={"totalFilteredRecords": len(items), "pageItems": items})
             if parts[2] == "charges":
@@ -623,6 +623,38 @@ def test_subscription_paid_elsewhere_meanwhile_is_not_overpaid(env):
     row = posting.get(p["id"])
     assert row["status"] == "post_failed" and "outstanding" in row["failure_reason"]
     assert not [x for x in core.posts if x[0] == "paycharge"]
+
+
+def test_subscription_pays_oldest_charge_and_raises_current_on_demand(env, monkeypatch):
+    c, core = env
+    h = enrol(c)
+    core.charges[43] = {"id": 43, "clientId": 1, "chargeId": 12, "amount": 20000, "paid": 0, "dueDate": [2027, 1, 1]}
+    core.charges[42]["dueDate"] = [2026, 1, 1]
+    core.charges[42]["amount"] = 15000
+    r = pay(c, h, purpose="annual_subscription", targetId=None, amount=35000)
+    assert r.status_code == 422 and "15,000" in r.json()["message"] and "one at a time" in r.json()["message"]
+    p = pay(c, h, purpose="annual_subscription", targetId=None, amount=15000).json()
+    assert p["targetId"] == 42
+    assert pay(c, h, purpose="annual_subscription", targetId=43, amount=20000, payer="0772441999").json()["targetId"] == 43
+
+    # Nothing raised yet for this period: the payment raises it first instead of refusing.
+    core.charges.pop(42), core.charges.pop(43)
+    from app.routers import obligations
+
+    async def raise_now(cid, today=None):
+        core.charges[44] = {"id": 44, "clientId": cid, "chargeId": 12, "amount": 20000, "paid": 0}
+        return True
+    monkeypatch.setattr(obligations, "raise_current_subscription", raise_now)
+    p = pay(c, h, purpose="annual_subscription", targetId=None, amount=20000, payer="0772441998").json()
+    assert p["targetType"] == "charge" and p["targetId"] == 44
+
+
+def test_share_price_mismatch_is_refused_before_payment(env):
+    c, core = env
+    h = enrol(c)
+    core.shares[31]["price"] = 55000
+    r = pay(c, h, purpose="share_purchase", targetId=31, amount=50000)
+    assert r.status_code == 503 and r.json()["code"] == "share_price_mismatch"
 
 
 def test_ownership_and_target_authoriser(env):

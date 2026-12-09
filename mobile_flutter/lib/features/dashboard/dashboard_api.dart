@@ -61,6 +61,7 @@ class Obligation {
     this.purpose,
     this.payAmount,
     this.shares,
+    this.targetId,
   });
 
   /// joining_fee | annual_subscription | shares | savings
@@ -86,8 +87,9 @@ class Obligation {
   /// Shares still needed (shares only).
   final int? shares;
 
-  /// Fee charges are matched by the gateway; no target id is needed.
-  int? get targetId => null;
+  /// The fee charge to settle (oldest open subscription charge). Null lets the gateway pick the
+  /// oldest one, or raise this period's charge when none has been raised yet.
+  final int? targetId;
 
   bool get settled => status == 'paid' || status == 'not_required' || status == 'upcoming';
   bool get overdue => status == 'overdue';
@@ -105,7 +107,7 @@ class Reminder {
 /// {clientId, memberNo, name, memberType, joinedOn, currency, asOf, status good_standing|action_needed|overdue,
 ///  joiningFee{status paid|outstanding|not_raised|not_required|not_configured, amount, paid, outstanding, dueDate},
 ///  subscription{status paid|due|grace|overdue|not_due|not_required, amount, periodStart, periodEnd, dueDate,
-///               graceEndsOn, renewalDate, outstanding, arrears},
+///               graceEndsOn, renewalDate, outstanding, arrears, dueCharges[{chargeId, dueDate, amount}]},
 ///  shares{held, pending, required, limit, kind, unitPrice, status ok|below_minimum|over_limit},
 ///  savings{applies, monthlyMinimum, month, thisMonth, metThisMonth, shortfallThisMonth, ...}, actions[...]}
 class Obligations {
@@ -164,8 +166,11 @@ class Obligations {
       'not_due' => 'upcoming',
       _ => 'not_required',
     };
-    // The gateway settles the oldest open subscription charge first and needs its exact amount.
-    final pay = arrears > 0 ? arrears : out;
+    // A payment settles one charge, oldest first, for its exact amount (subscription.dueCharges).
+    // With none raised yet but the period owed, paying without a target raises it first.
+    final due = jList(subscription['dueCharges']);
+    final next = due.isEmpty ? null : due.first;
+    final pay = next != null ? jNum(next['amount']) : out;
     return Obligation(
       kind: 'annual_subscription',
       label: 'Annual subscription',
@@ -176,6 +181,7 @@ class Obligations {
       dueDate: jDate(subscription['dueDate']),
       purpose: 'annual_subscription',
       payAmount: pay > 0 ? pay.round() : null,
+      targetId: next == null ? null : jInt(next['chargeId']),
     );
   }
 
@@ -318,7 +324,8 @@ class ShareAccount {
 
 /// GET /v1/shares: {currency, unitPrice, totalShares, totalValue, minRequired, maxAllowed, kind,
 /// accounts[{id, accountNo, product, kind, status, active, shares, pendingShares, unitPrice, value,
-/// paidUp, limit, purchases[], pending[]}], pendingPayments[{id, purpose, amount, channel, status}]}.
+/// paidUp, limit, priceMismatch, purchases[], pending[]}], purchasesOpen,
+/// pendingPayments[{id, purpose, amount, channel, status}]}.
 class ShareHolding {
   ShareHolding(Map<String, dynamic> m)
       : currency = jStr(m['currency'], 'UGX'),
@@ -329,6 +336,7 @@ class ShareHolding {
         maxShares = jInt(m['maxAllowed'], 100),
         category = jStr(m['kind'], 'ordinary'),
         accounts = jList(m['accounts']).map(ShareAccount.new).toList(),
+        purchasesOpen = m['purchasesOpen'] != false,
         pendingPayments = jList(m['pendingPayments']);
 
   final String currency;
@@ -342,6 +350,9 @@ class ShareHolding {
   final String category;
   final List<ShareAccount> accounts;
   final List<Map<String, dynamic>> pendingPayments;
+
+  /// False while the share price in the core system differs from the scheme price (purchases paused).
+  final bool purchasesOpen;
 
   /// The account the gateway pays into when no target is given (first open one).
   ShareAccount? get primary => accounts.isEmpty ? null : accounts.first;

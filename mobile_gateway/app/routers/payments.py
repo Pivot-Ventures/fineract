@@ -156,6 +156,12 @@ async def _resolve_share(ctx: MemberContext, target_id: int | None, amount: int)
             raise ApiError(422, "no_share_account", "You have no share account yet.")
         target_id = int(usable[0]["id"])
     acct = await _get_or_404(f"/accounts/share/{int(target_id)}", "Share account")
+    market = acct.get("currentMarketPrice")
+    if market is not None and int(round(float(market))) != unit:
+        # Posting would refuse it (posting._check_share_price): stop before the member pays.
+        log.warning("share account %s: Fineract price %s differs from scheme unit price %s", target_id, market, unit)
+        raise ApiError(503, "share_price_mismatch", "Share purchases are paused while the share price is updated. "
+                                                    "Try again later or contact the Scheme office.")
     owner = acct.get("clientId")
     if owner != cid and not await authorised_for(cid, "share_purchase", int(target_id)):
         raise ApiError(404, "not_found", "Share account not found.")
@@ -190,20 +196,32 @@ async def _resolve_charge(ctx: MemberContext, purpose: str, target_id: int | Non
     definition = _fineract_ids().get(CHARGE_PURPOSES[purpose])
     if not definition:
         raise ApiError(503, "unavailable", "This payment is not available yet. Contact the SACCO.")
-    page = await core().get(f"/clients/{ctx.client_id}/charges", chargeStatus="active", pendingPayment="true")
-    items = page.get("pageItems") if isinstance(page, dict) else page
-    due = [c for c in items or [] if c.get("chargeId") == definition and float(c.get("amountOutstanding") or 0) > 0
-           and not c.get("isPaid") and not c.get("isWaived")]
-    due.sort(key=lambda c: (c.get("dueDate") or [9999], c.get("id")))
-    if target_id is not None:
-        due = [c for c in due if c.get("id") == target_id]
+    async def due_charges() -> list:
+        page = await core().get(f"/clients/{ctx.client_id}/charges", chargeStatus="active", pendingPayment="true")
+        items = page.get("pageItems") if isinstance(page, dict) else page
+        out = [c for c in items or [] if c.get("chargeId") == definition and float(c.get("amountOutstanding") or 0) > 0
+               and not c.get("isPaid") and not c.get("isWaived")]
+        out.sort(key=lambda c: (c.get("dueDate") or [9999], c.get("id")))
+        return out if target_id is None else [c for c in out if c.get("id") == target_id]
+
+    due = await due_charges()
+    if not due and target_id is None and purpose == "annual_subscription":
+        # Paying before the daily job has raised this period's charge: raise it now.
+        try:
+            from ..routers import obligations  # type: ignore
+            raised = await obligations.raise_current_subscription(ctx.client_id)
+        except (ImportError, AttributeError):
+            raised = False
+        if raised:
+            due = await due_charges()
     if not due:
         label = "joining fee" if purpose == "joining_fee" else "annual subscription"
         raise ApiError(409, "nothing_due", f"You have no {label} to pay.")
     charge = due[0]
     outstanding = float(charge["amountOutstanding"])
     if amount != outstanding:
-        raise ApiError(422, "bad_amount", f"The amount due is UGX {outstanding:,.0f}. Pay exactly that amount.")
+        more = " Earlier charges are paid first, one at a time." if len(due) > 1 else ""
+        raise ApiError(422, "bad_amount", f"The amount due is UGX {outstanding:,.0f}. Pay exactly that amount.{more}")
     marks = ",".join("?" * len(IN_FLIGHT))
     with store().conn() as c:
         busy = c.execute(f"""SELECT id FROM payments_intents WHERE target_type='charge' AND target_id=?

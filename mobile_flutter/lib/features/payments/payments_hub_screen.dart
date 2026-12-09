@@ -115,8 +115,8 @@ class PaymentActions extends StatelessWidget {
   }
 }
 
-/// Pay a fee charge. The gateway matches the oldest open charge of that kind and needs its exact
-/// outstanding amount, so the amount comes from GET /v1/obligations (fetched if not given).
+/// Pay a fee charge. A payment settles one charge (the oldest open one) for its exact outstanding
+/// amount, so the amount and charge id come from GET /v1/obligations (fetched if not given).
 Future<void> payObligation(BuildContext context, String kind, {Obligation? obligation}) async {
   final api = context.read<AppState>().api;
   var o = obligation;
@@ -135,6 +135,7 @@ Future<void> payObligation(BuildContext context, String kind, {Obligation? oblig
     context,
     PaymentSpec(
       purpose: kind == 'joining_fee' ? PaymentPurpose.joiningFee : PaymentPurpose.annualSubscription,
+      targetId: o!.targetId,
       fixedAmount: amount,
       minAmount: amount,
     ),
@@ -158,6 +159,10 @@ Future<void> openSharePurchase(BuildContext context,
     try {
       h = await api.shares();
     } catch (_) {}
+    if (h != null && !h.purchasesOpen) {
+      if (context.mounted) showToast(context, 'Share purchases are paused while the share price is updated. Try again later.', warn: true);
+      return;
+    }
     target = h?.accountId;
     headroom = h != null ? h.headroom : scheme.maxSharesFor(category);
     final first = h?.primary;

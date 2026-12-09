@@ -262,6 +262,12 @@ def test_subscription_status_paid_due_grace_overdue(env):
     arrears = [charge(1, 12, (2026, 1, 10), 20000), charge(1, 12, (2027, 1, 10), 20000, 20000)]
     s = ob.subscription_status(c, date(2027, 2, 1), joined, arrears)
     assert (s["status"], s["arrears"]) == ("overdue", 20000)
+    # each unpaid charge is listed oldest first, so the app can pay them one at a time
+    both = [charge(1, 12, (2027, 1, 10), 20000, id_=2), charge(1, 12, (2026, 1, 10), 15000, id_=1)]
+    s = ob.subscription_status(c, date(2027, 2, 1), joined, both)
+    assert [(d["chargeId"], d["dueDate"], d["amount"]) for d in s["dueCharges"]] == [
+        (1, "2026-01-10", 15000), (2, "2027-01-10", 20000)]
+    assert ob.subscription_status(c, date(2026, 6, 1), joined, paid)["dueCharges"] == []
 
 
 def test_first_subscription_after_a_year_when_configured(env):
@@ -383,6 +389,14 @@ def test_pending_payments_read_from_payments_intents(env):
 
 
 # ---------------------------------------------------------------- jobs
+
+def test_subscription_raised_on_demand_once(env):
+    _, core, _ = env
+    assert run(ob.raise_current_subscription(2, TODAY)) is True
+    assert run(ob.raise_current_subscription(2, TODAY)) is False      # idempotent, as for the job
+    assert len(core.posted_charges) == 1
+    assert run(ob.raise_current_subscription(1, TODAY)) is False      # already raised in Fineract
+
 
 def test_subscription_job_is_idempotent(env):
     _, core, _ = env

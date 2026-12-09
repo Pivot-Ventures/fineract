@@ -90,6 +90,10 @@ def test_child_registration_verification_and_contributions(zenv, caplog):
     assert lst[0]["balance"] == 25000 and lst[0]["shares"] == 2
     st = z.c.get(f"/v1/children/{cid}/statement", headers=hg).json()
     assert st["accounts"][0]["closingBalance"] == 25000
+    # The guardian can download the child's statement PDF; the child's account is not "theirs" otherwise.
+    pdf = z.c.get(f"/v1/statements.pdf?accountType=savings&accountId={det['savingsId']}&childId={cid}", headers=hg)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-"), pdf.text
+    assert z.c.get(f"/v1/statements.pdf?accountType=savings&accountId={det['savingsId']}", headers=hg).status_code == 404
 
     # Contributions: the guardian only, by default.
     assert children.authorise_payment(1, "child_savings_deposit", det["savingsId"]) is True
@@ -103,6 +107,8 @@ def test_child_registration_verification_and_contributions(zenv, caplog):
     # Other members cannot see the child.
     hj = enrol(z, 2)
     assert z.c.get(f"/v1/children/{cid}", headers=hj).status_code == 404
+    assert z.c.get(f"/v1/statements.pdf?accountType=savings&accountId={det['savingsId']}&childId={cid}",
+                   headers=hj).status_code == 404
     assert z.c.get("/v1/children", headers=hj).json()["children"] == []
     for secret in ("772441203", PIN):
         assert secret not in caplog.text

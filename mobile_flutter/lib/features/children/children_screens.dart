@@ -8,6 +8,8 @@ import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
 import '../documents/document_picker.dart';
+import '../documents/documents_api.dart';
+import '../documents/statements_screen.dart';
 import '../payments/payments_api.dart';
 import '../payments/payments_hub_screen.dart';
 import 'children_api.dart';
@@ -109,6 +111,15 @@ class ChildDetailScreen extends StatelessWidget {
                 ),
               ),
             ]),
+            if (c.live && c.savingsTarget != null)
+              TextButton.icon(
+                onPressed: () => StatementsScreen.open(
+                    context,
+                    StatementTarget(StatementAccountType.savings, c.savingsTarget!, '${c.name} · ${c.savingsAccountNo}',
+                        childId: c.id)),
+                icon: const Icon(Icons.description_rounded),
+                label: const Text('Download statement'),
+              ),
             const SectionTitle('Recent activity'),
             if (c.transactions.isEmpty) const Text('No transactions yet.', style: TextStyle(color: PivoColors.muted)),
             for (final t in c.transactions)

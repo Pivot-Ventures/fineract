@@ -9,10 +9,13 @@ import 'documents_api.dart';
 import 'download.dart';
 
 class StatementTarget {
-  const StatementTarget(this.accountType, this.accountId, this.label);
+  const StatementTarget(this.accountType, this.accountId, this.label, {this.childId});
   final String accountType;
   final int accountId;
   final String label;
+
+  /// Set for a child's account: the guardian downloads it with ?childId=.
+  final int? childId;
 }
 
 /// Download a PDF statement for an account and period (share/save on mobile, download on web).
@@ -85,7 +88,12 @@ class _StatementsScreenState extends State<StatementsScreen> {
                 ? null
                 : () => downloadAndSave(
                       context,
-                      () => api.statementPdf(accountType: _target!.accountType, accountId: _target!.accountId, from: _range.start, to: _range.end),
+                      () => api.statementPdf(
+                          accountType: _target!.accountType,
+                          accountId: _target!.accountId,
+                          childId: _target!.childId,
+                          from: _range.start,
+                          to: _range.end),
                       'statement-${_target!.accountType}-${isoDate(_range.start)}-${isoDate(_range.end)}.pdf',
                     ),
             icon: const Icon(Icons.download_rounded),

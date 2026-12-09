@@ -361,9 +361,10 @@ async def receipt_pdf(row, actor: str) -> tuple[bytes, str]:
 
 
 async def institution_pdf(institution_id: int, start: date, end: date, actor: str) -> tuple[bytes, str]:
-    """Render app.routers.institutions.institution_statement(id, from, to). Expected (WS-E contract) a dict:
-    {name, accountNo?, currency?, openingBalance?, closingBalance?, transactions: [{date, description|type, credit?,
-    amount, runningBalance?}], signatories?: [names]}."""
+    """Render app.routers.institutions.institution_statement(id, from, to):
+    {institution{id, name, clientId, ...}, from, to, accounts[{accountNo, product, currency, openingBalance,
+    closingBalance, credits, debits, transactions[{date, type, note, credit, amount, runningBalance}]}],
+    signatories[names], shares{...}|None}."""
     try:
         from . import institutions  # type: ignore
         fn = institutions.institution_statement
@@ -374,26 +375,38 @@ async def institution_pdf(institution_id: int, start: date, end: date, actor: st
         data = await data
     if not data:
         raise ApiError(404, "not_found", "Institution not found.")
-    inst = data.get("institution") if isinstance(data.get("institution"), dict) else data
-    txns = data.get("transactions") or []
-    ref, digest = _register("institution_statement", data.get("clientId") or inst.get("clientId"), institution_id,
-                            {"institution": institution_id, "from": start.isoformat(), "to": end.isoformat(),
-                             "txns": txns, "opening": data.get("openingBalance"), "closing": data.get("closingBalance")},
-                            actor)
+    inst = data.get("institution") or {}
+    accounts = data.get("accounts") or []
+    if not accounts:
+        raise ApiError(404, "no_account", "This institution has no savings account yet.")
+    acct = accounts[0]
+    txns = acct.get("transactions") or []
+    opening, closing = acct.get("openingBalance"), acct.get("closingBalance")
+    ref, digest = _register("institution_statement", inst.get("clientId"), institution_id,
+                            {"institution": institution_id, "account": acct.get("accountNo"), "from": start.isoformat(),
+                             "to": end.isoformat(), "opening": opening, "closing": closing,
+                             "txns": [[t.get("id"), t.get("date"), t.get("type"), t.get("credit"), t.get("amount"),
+                                       t.get("runningBalance")] for t in txns]}, actor)
     rows = []
     for t in txns:
-        credit = t.get("credit")
         amt = _money(t.get("amount"))
-        rows.append([_d(t.get("date")) or "", str(t.get("description") or t.get("type") or "")[:90],
-                     amt if credit in (True, None) and credit is not False else "", amt if credit is False else "",
-                     _money(t.get("runningBalance"))])
+        desc = str(t.get("type") or "") + (f" — {t['note']}" if t.get("note") else "")
+        rows.append([_d(t.get("date")) or "", desc[:90], amt if t.get("credit") else "",
+                     "" if t.get("credit") else amt, _money(t.get("runningBalance"))])
+    shares = data.get("shares") or {}
+    header = [("Institution", inst.get("name") or ""),
+              ("Account", f"{acct.get('accountNo') or ''} · {acct.get('product') or 'Savings'}"),
+              ("Period", f"{start:%d %b %Y} to {end:%d %b %Y}"), ("Currency", acct.get("currency") or "UGX"),
+              ("Signatories", ", ".join(data.get("signatories") or []) or "—")]
+    if shares:
+        header.append(("Shares held", f"{shares.get('shares') or 0} ({shares.get('accountNo') or ''})"))
     pdf = render_pdf(
-        "Institution account statement", ref, digest,
-        [("Institution", inst.get("name") or ""), ("Account", str(inst.get("accountNo") or "")),
-         ("Period", f"{start:%d %b %Y} to {end:%d %b %Y}"),
-         ("Signatories", ", ".join(data.get("signatories") or []) or "—")],
-        [("Opening balance", _money(data.get("openingBalance"))), ("Closing balance", _money(data.get("closingBalance")))],
-        ["Date", "Description", "Money in", "Money out", "Balance"], rows, numeric_cols=(2, 3, 4))
+        "Institution account statement", ref, digest, header,
+        [("Opening balance", _money(opening)), ("Money in", _money(acct.get("credits"))),
+         ("Money out", _money(acct.get("debits"))), ("Closing balance", _money(closing))],
+        ["Date", "Description", "Money in", "Money out", "Balance"], rows, numeric_cols=(2, 3, 4),
+        note="Withdrawals and transfers from this account need the approval of the institution's signatories "
+             "under its mandate.")
     return pdf, f"institution-{institution_id}-{start:%Y%m%d}-{end:%Y%m%d}.pdf"
 
 
@@ -401,12 +414,26 @@ async def institution_pdf(institution_id: int, start: date, end: date, actor: st
 
 @router.get("/v1/statements.pdf")
 async def member_statement(accountType: str, accountId: int, from_: str | None = Query(None, alias="from"),
-                           to: str | None = None, ctx: MemberContext = Depends(member_ctx)):
+                           to: str | None = None, childId: int | None = None,
+                           ctx: MemberContext = Depends(member_ctx)):
+    """The member's own account, or (with childId) an account of a child the member is an active guardian of."""
     if accountType not in BUILDERS:
         raise ApiError(422, "bad_account_type", "accountType must be savings, share or loan.")
+    owner = ctx.client_id
+    if childId is not None:
+        if accountType == "loan":
+            raise ApiError(422, "bad_account_type", "Children's statements cover savings and shares.")
+        try:
+            from . import children  # type: ignore
+            my_child = children._my_child
+        except (ImportError, AttributeError):
+            raise ApiError(404, "not_found", "Account not found.")
+        my_child(childId, ctx.client_id, require_active=True)
+        owner = int(childId)
     start, end = _dates(from_, to)
-    pdf, name = await BUILDERS[accountType](ctx.client_id, accountId, start, end, f"member:{ctx.client_id}")
-    store().audit("member", f"statement_{accountType}", ctx.client_id, {"account": accountId}, ctx.ip)
+    pdf, name = await BUILDERS[accountType](owner, accountId, start, end, f"member:{ctx.client_id}")
+    store().audit("member", f"statement_{accountType}", ctx.client_id,
+                  {"account": accountId, **({"child": owner} if childId is not None else {})}, ctx.ip)
     return _pdf_response(pdf, name)
 
 

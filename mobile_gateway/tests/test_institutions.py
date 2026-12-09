@@ -430,6 +430,11 @@ def test_legal_registration_and_staff_approval(zenv, caplog):
     acc = st["accounts"][0]
     assert acc["closingBalance"] == 80000 and acc["credits"] == 80000 and len(acc["transactions"]) == 1
     assert st["institution"]["name"] == "Kampala Traders Ltd"
+    # Statement (PDF) for signatories; not for other members.
+    pdf = z.c.get(f"/v1/statements/institution/{org['id']}.pdf", headers=hg)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-"), pdf.text
+    assert z.c.get(f"/v1/statements/institution/{org['id']}.pdf", headers=hp).status_code == 404
+    assert z.c.get(f"/v1/admin/statements/institution/{org['id']}.pdf", headers=STAFF_H).status_code == 200
 
     with main.store().conn() as conn:
         audit = [row["action"] for row in conn.execute("SELECT action FROM audit").fetchall()]

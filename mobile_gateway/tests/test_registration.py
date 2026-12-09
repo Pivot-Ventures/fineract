@@ -158,6 +158,22 @@ def test_otp_expiry_and_attempts(env):
     assert c.post(f"/v1/register/{app_id}/verify", json={"code": code}).json()["code"] == "code_expired"
 
 
+def test_starting_again_resumes_the_unfinished_application(env):
+    c, _, outbox = env
+    first = c.post("/v1/register/start", json={"phone": "0772123456"}).json()["applicationId"]
+    again = c.post("/v1/register/start", json={"phone": "+256 772 123456"}).json()["applicationId"]
+    assert again == first
+    code = outbox[-1]["code"]
+    assert c.post(f"/v1/register/{first}/verify", json={"code": code}).status_code == 200
+    # A code sent to a new email address is a new application: the old one cannot be steered elsewhere.
+    other = c.post("/v1/register/start", json={"phone": "0772123456", "email": "x@example.org",
+                                               "channel": "email"}).json()["applicationId"]
+    assert other != first
+    with main.store().conn() as conn:
+        n = conn.execute("SELECT COUNT(*) FROM registration_applications WHERE phone='+256772123456'").fetchone()[0]
+    assert n == 2
+
+
 def test_resend_cooldown_and_destination_limit(env):
     c, _, outbox = env
     app_id = c.post("/v1/register/start", json={"phone": "0772123456"}).json()["applicationId"]

@@ -4,7 +4,7 @@ import '../../models/json.dart';
 /// Support enquiries (gateway routers/engagement.py).
 /// GET /v1/support/enquiries → {items:[Enquiry], slaHours}; Enquiry = {id (int), ref "ENQ-000123", subject,
 /// category payments|membership|shares|savings|statements|app|other, status open|in_progress|pending_member|
-/// resolved|closed, priority, createdAt, updatedAt, lastMessageAt, lastAuthor member|staff, ...}.
+/// resolved|closed, createdAt, updatedAt, firstResponseAt, lastMessageAt, lastAuthor member|staff}.
 /// GET /v1/support/enquiries/{id} adds messages[{id, author member|staff, body, createdAt, attachments[]}].
 class Enquiry {
   Enquiry(Map<String, dynamic> m)

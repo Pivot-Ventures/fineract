@@ -802,18 +802,36 @@ async def register_start(body: StartBody, request: Request):
     destination = email if body.channel == "email" else phone
     throttle(_dest_hits, sha256("otp:" + destination), c.otp_per_destination_hour, 3600,
              "Too many codes were sent to this number or address. Try again in an hour.")
-    app_id = "app_" + secrets.token_hex(10)
     code = f"{secrets.randbelow(10 ** 6):06d}"
     t = now()
-    _exec("""INSERT INTO registration_applications (id, kind, status, channel, phone, email, otp_hash, otp_expires_at,
-             otp_attempts, otp_sent_at, created_ip, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)""",
-          (app_id, body.kind, "applied", body.channel, phone, email, hash_pin(code), t + c.otp_ttl, t, ip, t, t))
-    try:
+    # Starting again with the same phone resumes the unfinished application instead of leaving an
+    # orphan. Only applications not yet submitted are resumed, and only when the new code goes to a
+    # destination already on that application (the phone itself, or the same email), so a stranger
+    # who knows the number cannot steer the code elsewhere. The earlier session token stays valid
+    # until the new code is verified; the response does not reveal whether the number had started.
+    prior = _all("""SELECT * FROM registration_applications WHERE phone=? AND kind=? AND client_id IS NULL
+                    AND status IN ('applied','otp_verified') ORDER BY updated_at DESC""", (phone, body.kind))
+    prior = [a for a in prior if body.channel == "sms" or (email and a["email"] == email)]
+    if prior:
+        app_id = prior[0]["id"]
+        _update(app_id, channel=body.channel, otp_hash=hash_pin(code), otp_expires_at=t + c.otp_ttl,
+                otp_attempts=0, otp_sent_at=t)
+        for stale in prior[1:]:
+            if not stale["details"]:
+                _exec("DELETE FROM registration_applications WHERE id=?", (stale["id"],))
         delivery = await deliver_otp(app_id, body.channel, destination, code)
-    except ApiError:
-        _exec("DELETE FROM registration_applications WHERE id=?", (app_id,))
-        raise
-    store().audit("applicant", "registration_started", None, {"application": app_id, "channel": body.channel}, ip)
+        store().audit("applicant", "registration_resumed", None, {"application": app_id, "channel": body.channel}, ip)
+    else:
+        app_id = "app_" + secrets.token_hex(10)
+        _exec("""INSERT INTO registration_applications (id, kind, status, channel, phone, email, otp_hash, otp_expires_at,
+                 otp_attempts, otp_sent_at, created_ip, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,?,?)""",
+              (app_id, body.kind, "applied", body.channel, phone, email, hash_pin(code), t + c.otp_ttl, t, ip, t, t))
+        try:
+            delivery = await deliver_otp(app_id, body.channel, destination, code)
+        except ApiError:
+            _exec("DELETE FROM registration_applications WHERE id=?", (app_id,))
+            raise
+        store().audit("applicant", "registration_started", None, {"application": app_id, "channel": body.channel}, ip)
     return {"applicationId": app_id, "status": "applied", "channel": body.channel,
             "destination": mask_email(email) if body.channel == "email" else mask_phone(phone),
             "expiresIn": c.otp_ttl, "resendAfter": c.otp_resend_seconds, "delivery": delivery}
