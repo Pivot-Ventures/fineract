@@ -4,33 +4,61 @@
 # you want to rotate the password. The password is generated here and never shown.
 #
 # Permissions: read clients / savings / loans, and create account transfers (member-to-member
-# transfers and loan repayments from savings). No deposits, withdrawals, approvals or admin.
+# transfers and loan repayments from savings). For the Zera Scheme modules it also creates and
+# activates members and their accounts, posts provider-verified payments and undoes postings that
+# two staff approved; each is listed below with the module that needs it. No withdrawals, no
+# loans, no user/role/config admin.
+# Plus:
+#   BYPASS_TWOFACTOR      the gateway is a machine user: it cannot receive one-time codes, so it is
+#                         exempt from Fineract staff 2FA. Grant this to NO other user or role.
+#   READ_m_member_profile read the member-profile datatable (referral-source analytics, member
+#                         card). Granted only once the datatable exists (deploy/finance/zera).
+# Works with Fineract two-factor on: the admin signs in with an e-mailed one-time code.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; source ./.env; set +a
-tenant="${FINERACT_TENANT_ID:-default}"
+# shellcheck source=lib-fineract.sh
+source ./scripts/lib-fineract.sh
+fx_init
+tenant="$FX_TENANT"
 gw_user="${GATEWAY_FINERACT_USER:-mobile-gateway}"
 role_name="Mobile Gateway"
-perms=(READ_CLIENT READ_SAVINGSACCOUNT READ_LOAN CREATE_ACCOUNTTRANSFER READ_ACCOUNTTRANSFER)
+# Base: member banking (Pivosacc app).
+perms=(READ_CLIENT READ_SAVINGSACCOUNT READ_LOAN CREATE_ACCOUNTTRANSFER READ_ACCOUNTTRANSFER BYPASS_TWOFACTOR)
+# Zera Scheme modules (docs/zera/PLATFORM.md). Each line names the module that needs it.
+perms+=(
+  # registration: self-registration creates a pending client, its ID, next of kin, documents; staff
+  # approval (decided by a Desk user, executed by the gateway) activates it and opens its accounts.
+  # Keep CREATE_CLIENT out of maker-checker for this role, or self-registration stalls.
+  CREATE_CLIENT UPDATE_CLIENT ACTIVATE_CLIENT REJECT_CLIENT CREATE_CLIENTNOTE
+  READ_CLIENTIDENTIFIER CREATE_CLIENTIDENTIFIER READ_FAMILYMEMBERS CREATE_FAMILYMEMBERS UPDATE_FAMILYMEMBERS
+  CREATE_DOCUMENT READ_DOCUMENT READ_CODEVALUE
+  CREATE_SAVINGSACCOUNT APPROVE_SAVINGSACCOUNT ACTIVATE_SAVINGSACCOUNT CREATE_SHAREACCOUNT
+  # payments: post verified money (deposits, fee charges, share purchases)
+  DEPOSIT_SAVINGSACCOUNT READ_CLIENTCHARGE CREATE_CLIENTCHARGE PAY_CLIENTCHARGE
+  APPROVE_SHAREACCOUNT ACTIVATE_SHAREACCOUNT APPLYADDITIONALSHARES_SHAREACCOUNT APPROVEADDITIONALSHARES_SHAREACCOUNT
+  # reconciliation: undo a wrong posting once two staff approved it in Desk
+  UNDOTRANSACTION_SAVINGSACCOUNT UNDOTRANSACTION_CLIENT
+  # obligations / finance dashboard
+  READ_GLACCOUNT READ_JOURNALENTRY
+  # institutions and informal groups
+  READ_GROUP CREATE_GROUP UPDATE_GROUP ACTIVATE_GROUP
+)
+# Scheme datatables (deploy/finance/zera/apply_datatables.py). Granted only once they exist.
+optional_perms=()
+for t in m_member_profile m_member_status m_guardian_link m_institution_profile m_signatory m_beneficial_owner \
+         m_group_profile m_group_signatory; do
+  optional_perms+=("READ_$t" "CREATE_$t" "UPDATE_$t")
+done
 
-base="https://${DESK_DOMAIN}:${HTTPS_PORT:-443}/fineract-provider/api/v1"
-curl_tls=(--resolve "${DESK_DOMAIN}:${HTTPS_PORT:-443}:127.0.0.1")
-if [[ "${CADDY_TLS:-internal}" == internal ]]; then
-  ca="$(mktemp)"; trap 'rm -f "$ca"' EXIT
-  docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt < /dev/null > "$ca"
-  curl_tls+=(--cacert "$ca")
-fi
+base="$FX_BASE"
+curl_tls=("${FX_TLS[@]}")
 call() { # auth method path [json-body] -> prints body; returns 1 on non-2xx (body on stderr)
-  local out code
-  out="$(mktemp)"
-  code="$(curl -sS "${curl_tls[@]}" -o "$out" -w '%{http_code}' -X "$2" \
-    -H "Fineract-Platform-TenantId: $tenant" -H 'Content-Type: application/json' \
-    ${1:+-H "Authorization: Basic $1"} ${4:+--data "$4"} "$base$3")"
-  if [[ "$code" != 2* ]]; then cat "$out" >&2; rm -f "$out"; return 1; fi
-  cat "$out"; rm -f "$out"
+  # The admin's 2FA token only belongs to the admin's own key; never send it with another user's.
+  if [[ "$1" == "${auth:-}" ]]; then fx_call "$@"; else FX_TFA="" fx_call "$@"; fi
 }
-json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
-b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+json() { fx_json "$1"; }
+b64() { fx_b64 "$1"; }
 random_password() {
   python3 -c 'import secrets,string
 s=string.ascii_letters+string.digits+"!#%*+-=?@^_"
@@ -41,9 +69,15 @@ while True:
 }
 
 read -rp "Admin username: " admin
-read -rsp "Password for $admin: " admin_pass; echo
-auth="$(b64 "$admin:$admin_pass")"
+fx_login "$admin" || exit 1
+auth="$FX_AUTH"
+trap 'fx_logout; rm -f "${FX_CA:-}"' EXIT
 call "$auth" GET /users > /dev/null || { echo "Login failed." >&2; exit 1; }
+
+known_perms="$(call "$auth" GET /permissions | json "' '.join(p['code'] for p in d)")"
+for p in "${optional_perms[@]}"; do
+  if [[ " $known_perms " == *" $p "* ]]; then perms+=("$p"); else echo "• $p not granted (permission does not exist yet)"; fi
+done
 
 role_id="$(call "$auth" GET /roles | json "next((r['id'] for r in d if r['name']=='$role_name'), '')")"
 if [[ -z "$role_id" ]]; then

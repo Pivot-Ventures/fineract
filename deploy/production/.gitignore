@@ -1,2 +1,5 @@
 .env
 alerts.env
+member-web/
+secrets/
+gateway.env

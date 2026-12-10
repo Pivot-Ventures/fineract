@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
+import '../brand/brand.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -52,7 +53,7 @@ class WithdrawScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-      children: const [
+      children: [
         PageHeader('Withdraw', subtitle: 'Ways to take money out of your savings.'),
         SizedBox(height: 12),
         _Way(
@@ -71,7 +72,7 @@ class WithdrawScreen extends StatelessWidget {
           icon: Icons.swap_horiz_rounded,
           color: PivoColors.navTransfer,
           title: 'To another member',
-          body: 'Available now — use Transfer to send money to any Pivot SACCO member instantly.',
+          body: 'Available now — use Transfer to send money to any ${Brand.current.orgName} member instantly.',
         ),
       ],
     );
@@ -142,8 +143,8 @@ class BillsScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        const Text(
-          'We are connecting Pivot SACCO to a licensed bill-payment provider. Until then, pay bills with '
+        Text(
+          'We are connecting ${Brand.current.orgName} to a licensed bill-payment provider. Until then, pay bills with '
           'mobile money or at the biller\'s office.',
           style: TextStyle(color: PivoColors.muted, fontSize: 12, height: 1.4),
         ),
@@ -153,10 +154,12 @@ class BillsScreen extends StatelessWidget {
 }
 
 class _Way extends StatelessWidget {
-  const _Way({this.icon, this.asset, this.color = PivoColors.accent, required this.title, required this.body, this.soon = false});
+  // ignore: prefer_initializing_formals
+  const _Way({this.icon, this.asset, Color? color, required this.title, required this.body, this.soon = false}) : _color = color;
   final IconData? icon;
   final String? asset;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? PivoColors.accent;
   final String title;
   final String body;
   final bool soon;

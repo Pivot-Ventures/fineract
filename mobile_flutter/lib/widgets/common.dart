@@ -44,7 +44,7 @@ class SectionTitle extends StatelessWidget {
               ),
             ),
           ),
-          if (trailing != null) trailing!,
+          ?trailing,
         ],
       ),
     );
@@ -64,7 +64,7 @@ class PageHeader extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w800,
               color: PivoColors.accent900,
@@ -265,7 +265,7 @@ class LoadingPane extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const CircularProgressIndicator(color: PivoColors.accent),
+          CircularProgressIndicator(color: PivoColors.accent),
           const SizedBox(height: 16),
           Text(label, style: const TextStyle(color: PivoColors.muted, fontWeight: FontWeight.w500)),
         ],
@@ -288,7 +288,7 @@ class AvatarCircle extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             colors: [PivoColors.accent, PivoColors.accent900],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,

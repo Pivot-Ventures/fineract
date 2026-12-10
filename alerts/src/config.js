@@ -25,6 +25,14 @@ function prefixes(raw) {
     .filter(function (item) { return /^\+\d{1,6}$/.test(item); });
 }
 
+function countries(raw) {
+  const { CALLING_CODES } = require("./phone");
+  const list = String(raw == null ? "UG,KE,TZ,RW,GB,US,AE,ZA" : raw).split(",")
+    .map(function (item) { return item.trim().toUpperCase(); })
+    .filter(function (item, i, all) { return CALLING_CODES[item] && all.indexOf(item) === i; });
+  return list.length ? list : ["UG"];
+}
+
 function dataFile(source) {
   if (source.ALERTS_DATA_FILE) return source.ALERTS_DATA_FILE;
   if (source.ALERTS_DATA_DIR) return path.join(source.ALERTS_DATA_DIR, "store.json");
@@ -73,6 +81,10 @@ function loadConfig(env) {
     ratePerMinute: intOf(source.ALERTS_RATE_PER_MINUTE, 120, 1, 100000),
     trustProxy: source.ALERTS_TRUST_PROXY === "true",
     extraPrefixes: prefixes(source.ALERTS_EXTRA_PREFIXES),
+    otpCountries: countries(source.ALERTS_OTP_COUNTRIES),
+    otpPerDestinationHourly: intOf(source.ALERTS_OTP_PER_HOUR, 5, 1, 20),
+    otpTtlMinutes: intOf(source.ALERTS_OTP_TTL_MINUTES, 10, 1, 60),
+    otpBrand: String(source.ALERTS_OTP_BRAND || "Zera Covenant Scheme").replace(/[^A-Za-z0-9 &'.-]/g, "").slice(0, 40) || "Zera Covenant Scheme",
     branchContact: String(source.ALERTS_BRANCH_CONTACT || "your SACCO branch").slice(0, 60),
     dataFile: dataFile(source)
   };
@@ -94,6 +106,8 @@ function settingsBody(config) {
     ratePerMinute: config.ratePerMinute,
     adminPermission: config.adminPermission,
     extraPrefixes: config.extraPrefixes,
+    otpCountries: config.otpCountries,
+    otpPerDestinationHourly: config.otpPerDestinationHourly,
     branchContact: config.branchContact,
     staffAuth: Boolean(config.fineractUrl),
     serviceAuth: Boolean(config.serviceKey),

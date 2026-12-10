@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Roles · Phaneroo SACCO</title>
   <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/brand.css" />
   <link rel="stylesheet" href="assets/frontoffice.css" />
 </head>
 <body data-page="roles">
@@ -14,8 +15,8 @@
 
 <aside class="sidebar" id="sidebar" aria-label="Main navigation">
   <div class="sidebar-brand">
-    <div class="brand-mark" aria-hidden="true">P</div>
-    <div class="brand-text"><strong>Phaneroo SACCO</strong><span>Member desk · UGX</span></div>
+    <div class="brand-mark" aria-hidden="true" data-brand-mark>P</div>
+    <div class="brand-text"><strong data-brand="name">Phaneroo SACCO</strong><span data-brand="tagline">Member desk · UGX</span></div>
   </div>
   <nav class="sidebar-nav" aria-label="Sections">
     <div class="nav-group"><div class="nav-group-label">Overview</div>
@@ -68,7 +69,7 @@
       <a class="nav-link" data-nav="roles" href="roles.html" data-perm="READ_ROLE"><span class="nav-icon" aria-hidden="true">🛡</span> Roles &amp; permissions</a>
     </div>
   </nav>
-  <div class="sidebar-foot"><div id="sidebar-tenant">Phaneroo SACCO</div></div>
+  <div class="sidebar-foot"><div id="sidebar-tenant" data-brand="name" data-brand-if-default>Phaneroo SACCO</div></div>
 </aside>
 
   <div class="main">
@@ -91,6 +92,7 @@
         <div><h1>Roles &amp; permissions</h1><p class="page-sub">A role is a set of Fineract permissions. Give each user the roles for their job on the <a href="users.html">Users</a> page.</p></div>
       </div>
       <div id="roles-notice" class="fo-notice" role="status" hidden></div>
+      <p class="fo-notice warn" id="roles-2fa-note">Two-factor sign-in: never grant <span class="mono">BYPASS_TWOFACTOR</span> to a role held by people. It is only for service roles used by other systems (e.g. “Mobile Gateway”), whose users have no one to receive a code.</p>
       <div class="btn-group page-actions">
         <button type="button" class="btn btn-amber" data-action="create-role" data-perm="CREATE_ROLE">＋ Create role</button>
         <button type="button" class="btn" data-action="create-standard-roles" data-perm="CREATE_ROLE">Create standard SACCO roles</button>
@@ -120,6 +122,7 @@
   </div>
 </div>
   <script src="assets/api.js"></script>
+  <script src="assets/brand.js"></script>
   <script src="assets/app.js"></script>
   <script src="assets/pages.js"></script>
   <script src="assets/actions.js"></script>

@@ -1,0 +1,3 @@
+Transaction ID,Transaction Date,Sender MSISDN,Amount,Status,Transaction Type,Reference
+AIR77,{D} 08:00:00,0752123456,100000,Success,Merchant Payment,savings
+AIR78,{D} 08:30:00,0752123457,15000,Failed,Merchant Payment,

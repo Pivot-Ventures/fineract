@@ -1,0 +1,3 @@
+id,tx_ref,flw_ref,amount,currency,charged_amount,status,payment_type,created_at,customer_email
+FLW555,pi_01JABCDEFGHJKMNPQRSTVWXYZ0,FLW-MOCK-1,75000,UGX,75000,successful,card,{D}T14:05:00Z,member@example.org
+FLW556,ZCS-QQ77RR,FLW-MOCK-2,60000,UGX,60000,failed,card,{D}T15:00:00Z,other@example.org

@@ -3,6 +3,7 @@
 #   /fineract-provider/api/*      → Fineract (private network, plain HTTP)
 #   /mobile/api/*                 → member gateway (the Pivosacc app and Desk's mobile-banking card)
 #   /alerts/api/*                 → transactional alerts service (authenticates every call itself)
+#   /member/*                     → member web portal (Flutter web build in ./member-web)
 #   /payments/*                   → payments middleware ($PAYMENTS_UPSTREAM), minus its docs and internal routes
 # Everything else (actuator, Swagger, API docs, stray files) → 404.
 
@@ -18,9 +19,13 @@ header {
 	X-Frame-Options "DENY"
 	Referrer-Policy "no-referrer"
 	Permissions-Policy "camera=(self), microphone=(), geolocation=()"
-	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	-Server
 }
+
+# One CSP per path. A header set here would override the /member/* one below (Caddy applies this
+# site-level header last), so the strict policy is scoped to everything except the member portal.
+@not_member not path /member /member/*
+header @not_member Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 # Members never reach Fineract directly: the app talks only to the gateway, which checks
 # ownership of every account it touches.
@@ -57,6 +62,17 @@ handle /fineract-provider/api/* {
 	reverse_proxy fineract:8080 {
 		header_down -Server
 	}
+}
+
+# Member web portal: the same Flutter app as Android/iOS, built for the web (scripts in
+# mobile_flutter/README.md). It talks only to /mobile/api on this origin. Flutter's renderer
+# needs WebAssembly, so this path gets 'wasm-unsafe-eval'; nothing else does.
+redir /member /member/ 308
+handle_path /member/* {
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	root * /srv/member
+	try_files {path} /index.html
+	file_server
 }
 
 # Desk: HTML pages and assets only — never server.py, scripts/, READMEs, fixtures or dotfiles.

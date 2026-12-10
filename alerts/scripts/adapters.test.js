@@ -568,7 +568,10 @@ test("templates cannot use tokens outside the type's whitelist (no codes, no PIN
     const ok = await h.call("PUT", "/templates/deposit", { smsBody: "Got {{amount}} on {{account}}" }, h.staff(ADMIN));
     assert.equal(ok.status, 200);
     const types = defaultTemplates().map(function (t) { return t.type; });
-    assert.deepEqual(types, ["deposit", "withdrawal", "loan_disburse", "loan_repay", "transfer", "pin", "activation", "mobile_blocked"]);
+    assert.deepEqual(types.slice(0, 8), ["deposit", "withdrawal", "loan_disburse", "loan_repay", "transfer", "pin", "activation", "mobile_blocked"]);
+    assert.deepEqual(types.slice(8), ["registration_received", "registration_approved", "registration_rejected", "member_suspended",
+      "member_reactivated", "payment_received", "payment_failed", "subscription_due", "subscription_overdue", "savings_reminder", "contribution_missed",
+      "goal_reached", "signatory_approval_needed", "child_adult_notice", "announcement", "support_reply", "ops_alert"]);
     const activation = defaultTemplates().filter(function (t) { return t.type === "activation"; })[0];
     assert.match(activation.smsBody, /activated on a new phone/);
     assert.equal(/code/i.test(activation.smsBody), false);
@@ -583,7 +586,7 @@ test("a corrupt store is set aside, logged once, and the service keeps working",
   const logs = [];
   const store = createFileStore(file, { log: function (line) { logs.push(line); } });
   const templates = await store.listTemplates();
-  assert.equal(templates.length, 8);
+  assert.equal(templates.length, require("../src/templates").TYPES.length);
   const siblings = fs.readdirSync(path.dirname(file));
   assert.equal(siblings.filter(function (n) { return /^store\.json\.corrupt-\d+$/.test(n); }).length, 1);
   assert.equal(logs.filter(function (l) { return l.includes("alerts.store_corrupt"); }).length, 1);
@@ -605,4 +608,152 @@ test("a legacy store gains new types and loses the old activation text", async f
   assert.equal(rows.some(function (r) { return r.type === "custom_old"; }), false);
   assert.equal(rows.some(function (r) { return r.type === "mobile_blocked"; }), true);
   assert.match(rows.filter(function (r) { return r.type === "activation"; })[0].smsBody, /new phone/);
+});
+
+/* ------------------------------------------------------------ Zera scheme types and OTP */
+
+const { normalizeOtpPhone } = require("../src/phone");
+const { FIELDS } = require("../src/templates");
+const { unknownTokens, renderText, buildContext } = require("../src/render");
+
+test("every seeded template only uses whitelisted tokens and none can carry a code or PIN", function () {
+  defaultTemplates().forEach(function (t) {
+    assert.deepEqual(unknownTokens(t.type, t.smsBody), [], t.type);
+    t.whatsappPlaceholders.forEach(function (p) { assert.ok(FIELDS[t.type].indexOf(p) >= 0, t.type + " " + p); });
+    if (["pin", "activation", "mobile_blocked"].indexOf(t.type) < 0) assert.equal(/\b(code|pin|otp|password)\b/i.test(t.smsBody), false, t.type);
+    ["code", "pin", "otp", "phone", "idNumber"].forEach(function (f) { assert.equal(FIELDS[t.type].indexOf(f), -1); });
+  });
+});
+
+test("gateway lifecycle, payment, savings and content events render", async function () {
+  const h = await harness(LIVE_ENV);
+  try {
+    const send = function (type, context, key) {
+      return h.call("POST", "/events", { type: type, idempotencyKey: key || type, memberId: "9", phone: "0772123456", context: context }, h.service());
+    };
+    const msg = function (i) { return new URLSearchParams(h.http.providerCalls()[i].body).get("message"); };
+    assert.equal((await send("registration_received", { memberName: "Achieng", reference: "AB12CD34" })).json.status, "sent");
+    assert.equal(msg(0), "Zera Scheme: Achieng, we have received your membership application (ref AB12CD34). We will let you know when it has been reviewed.");
+    await send("registration_approved", { memberName: "Achieng", reference: "000000042" });
+    assert.match(msg(1), /membership number is 000000042/);
+    await send("member_suspended", {});
+    assert.match(msg(2), /suspended.*Call your SACCO branch/);
+    await send("subscription_due", { amount: 20000, date: "2027-01-31", reference: "ZCS-AB12CD" });
+    assert.equal(msg(3), "Zera Scheme: your annual subscription of UGX 20,000 is due on 2027-01-31. Pay in the member app using ref ZCS-AB12CD.");
+    await send("announcement", { headline: "AGM on 14 March at Kololo." });
+    assert.equal(msg(4), "Zera Scheme: AGM on 14 March at Kololo. Open the member app for the full announcement.");
+    assert.equal((await send("payment_received", { amount: 50000, date: "31-01-2027" }, "bad-date")).status, 400);
+    assert.equal((await send("announcement", { headline: "{{x}}" }, "bad-head")).status, 400);
+    /* Staff-sourced types stay staff-only. */
+    assert.equal((await send("deposit", { amount: 1 }, "dep")).status, 400);
+  } finally { await h.close(); }
+});
+
+test("OTP phone rules: Ugandan forms plus allowlisted countries in international form", function () {
+  const list = ["UG", "KE", "TZ", "RW", "GB", "US", "AE", "ZA"];
+  assert.equal(normalizeOtpPhone("0772 123456", list), "+256772123456");
+  assert.equal(normalizeOtpPhone("+254 712 345678", list), "+254712345678");
+  assert.equal(normalizeOtpPhone("0044 7700 900123", list), "+447700900123");
+  assert.equal(normalizeOtpPhone("+1 202 555 0143", list), "+12025550143");
+  assert.throws(function () { normalizeOtpPhone("+86 138 0000 0000", list); }, /not allowed/);
+  assert.throws(function () { normalizeOtpPhone("0712345678x", list); });
+  assert.throws(function () { normalizeOtpPhone("712345678", ["KE"]); });          /* local form only for Uganda */
+  assert.throws(function () { normalizeOtpPhone("0772123456", ["KE"]); });         /* UG not allowed */
+  assert.deepEqual(loadConfig({}).otpCountries, list);
+  assert.deepEqual(loadConfig({ ALERTS_OTP_COUNTRIES: "ug, ng, XX" }).otpCountries, ["UG", "NG"]);
+});
+
+test("POST /v1/otp: service only, fixed text, code never logged or stored", async function () {
+  const h = await harness(LIVE_ENV);
+  try {
+    const body = { phone: "+44 7700 900123", purpose: "registration", code: "493817" };
+    assert.equal((await h.call("POST", "/otp", body)).status, 401);
+    assert.equal((await h.call("POST", "/otp", body, h.staff(ADMIN))).status, 403);
+    const res = await h.call("POST", "/otp", body, h.service());
+    assert.equal(res.status, 200);
+    assert.equal(res.json.status, "sent");
+    assert.equal(res.json.deliveries[0].type, "otp");
+    assert.equal(res.json.deliveries[0].to, "+4477****123");
+    const sms = h.http.providerCalls()[0];
+    const params = new URLSearchParams(sms.body);
+    assert.equal(params.get("to"), "+447700900123");
+    assert.equal(params.get("message"), "Zera Covenant Scheme: your verification code is 493817. It expires in 10 minutes. Never share it with anyone, including Scheme staff.");
+    assert.equal(JSON.stringify(res.json).includes("493817"), false);
+    assert.equal(h.logs.join("\n").includes("493817"), false);
+    assert.equal(fs.readFileSync(h.file, "utf8").includes("493817"), false);
+    const book = await h.call("GET", "/deliveries", undefined, h.staff(ADMIN));
+    assert.equal(JSON.stringify(book.json).includes("493817"), false);
+    /* Validation */
+    assert.equal((await h.call("POST", "/otp", Object.assign({}, body, { code: "12ab" }), h.service())).status, 400);
+    assert.equal((await h.call("POST", "/otp", Object.assign({}, body, { purpose: "marketing" }), h.service())).status, 400);
+    assert.equal((await h.call("POST", "/otp", Object.assign({}, body, { phone: "+8613800000000" }), h.service())).status, 400);
+    const mail = await h.call("POST", "/otp", { email: "a@example.org", code: "123456" }, h.service());
+    assert.equal(mail.status, 400);
+    assert.match(mail.json.error, /gateway/);
+    /* No template can be created for it. */
+    assert.equal((await h.call("PUT", "/templates/otp", { smsBody: "{{code}}" }, h.staff(ADMIN))).status, 404);
+  } finally { await h.close(); }
+});
+
+test("OTP: at most 5 per destination per hour, separate from transactional alerts", async function () {
+  const h = await harness(LIVE_ENV);
+  try {
+    const otp = function (code) { return h.call("POST", "/otp", { phone: "0772123456", purpose: "registration", code: code }, h.service()); };
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await otp("10000" + i)).status);
+    assert.deepEqual(statuses, [200, 200, 200, 200, 200, 429]);
+    assert.equal(h.http.providerCalls().length, 5);
+    /* A transactional alert to the same phone still goes out. */
+    const ev = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "after-otp" }), h.service());
+    assert.equal(ev.json.status, "sent");
+    /* Another number is unaffected. */
+    assert.equal((await h.call("POST", "/otp", { phone: "+254712345678", code: "555555" }, h.service())).status, 200);
+  } finally { await h.close(); }
+});
+
+test("OTP dry-runs without ALERTS_LIVE and scrubs a provider error echoing the code", async function () {
+  const dry = await harness({ FINERACT_URL: FINERACT, ALERTS_SERVICE_KEY: SERVICE_KEY });
+  try {
+    const res = await dry.call("POST", "/otp", { phone: "0772123456", code: "246810" }, dry.service());
+    assert.equal(res.json.status, "dry_run");
+    assert.equal(dry.http.providerCalls().length, 0);
+  } finally { await dry.close(); }
+  const h = await harness(LIVE_ENV, { mock: { at: function () { throw new Error("bad message 'code is 246810'"); } } });
+  try {
+    const res = await h.call("POST", "/otp", { phone: "0772123456", code: "246810" }, h.service());
+    assert.equal(res.json.status, "failed");
+    assert.equal(JSON.stringify(res.json).includes("246810"), false);
+    assert.equal(h.logs.join("\n").includes("246810"), false);
+  } finally { await h.close(); }
+});
+
+test("render: date and headline only reach the types that allow them", function () {
+  const ctx = buildContext("pin", { headline: "Hello", date: "2027-01-01" }, {});
+  assert.equal(ctx.headline, undefined);
+  assert.equal(renderText("{{headline}}", ctx), "");
+});
+
+test("service events: member channel preferences narrow the template's channels", async function () {
+  const h = await harness(Object.assign({}, LIVE_ENV, { ALERTS_LIVE: undefined }));
+  try {
+    const bad = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-0", channels: ["push"] }), h.service());
+    assert.equal(bad.status, 400);
+    const none = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-1", channels: [] }), h.service());
+    assert.equal(none.status, 200);
+    assert.notEqual(none.json.status, "dry_run");
+    const sms = await h.call("POST", "/events", serviceEvent({ idempotencyKey: "pref-2", channels: ["sms"] }), h.service());
+    assert.equal(sms.status, 200);
+    assert.equal(sms.json.status, "dry_run");
+  } finally { await h.close(); }
+});
+
+test("new scheme types are accepted from the gateway and the monitor", async function () {
+  const h = await harness(Object.assign({}, LIVE_ENV, { ALERTS_LIVE: undefined }));
+  try {
+    for (const type of ["member_reactivated", "support_reply", "ops_alert"]) {
+      const res = await h.call("POST", "/events", serviceEvent({ type: type, idempotencyKey: "new-" + type,
+        context: { headline: "Disk 91% full", reference: "ENQ-000012" } }), h.service());
+      assert.equal(res.status, 200, type);
+    }
+  } finally { await h.close(); }
 });

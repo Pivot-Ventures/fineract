@@ -262,7 +262,7 @@
         throw new Error("Open a loan from the Loans list.");
       }
       var loan = await api.get("/loans/" + encodeURIComponent(loanId) + "?associations=all");
-      document.title = "Loan " + (loan.accountNo || loanId) + " · Phaneroo SACCO";
+      document.title = "Loan " + (loan.accountNo || loanId) + " · " + ((window.DeskBrand && window.DeskBrand.current()) || { name: "Phaneroo SACCO" }).name;
       setText("loan-title", "Loan " + (loan.accountNo || loanId));
       setText("page-sub", (loan.clientName || "") + " · " + api.statusLabel(loan.status));
       setText("loan-product", loan.loanProductName);

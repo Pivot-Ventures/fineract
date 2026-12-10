@@ -4,6 +4,8 @@
 #   2. lock the built-in "interopUser" with a random password nobody knows
 #   3. turn on login lockout, first-login password reset, 90-day expiry and reuse history
 # Maker-checker stays OFF here: switch it on after the data migration is reconciled.
+# Run it BEFORE scripts/enable-2fa.sh (fresh installs start with FINERACT_2FA_ENABLED=false): the
+# built-in mifos user has no e-mail address, so it could not receive a one-time code.
 # Passwords are read from the terminal and never written to disk or shown.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -50,7 +52,7 @@ password_body() { P="$1" python3 -c 'import os,json; p=os.environ["P"]; print(js
 read -rp "Admin username [mifos]: " user; user="${user:-mifos}"
 read -rsp "Current password for $user (fresh install: password): " pass; echo
 auth="$(b64 "$user:$pass")"
-api GET /users > /dev/null || { echo "Login failed." >&2; exit 1; }
+api GET /users > /dev/null || { echo "Login failed (with two-factor already on, run this before enable-2fa.sh)." >&2; exit 1; }
 
 users="$(api GET /users)"
 uid() { printf '%s' "$users" | json "next((u['id'] for u in d if u['username']=='$1'), '')"; }

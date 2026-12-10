@@ -110,11 +110,11 @@ class _LoansScreenState extends State<LoansScreen> {
                   leading: CircleAvatar(
                     backgroundColor: PivoColors.accent.withValues(alpha: 0.12),
                     child: Text(s.productName.isNotEmpty ? s.productName[0] : 'S',
-                        style: const TextStyle(color: PivoColors.accent, fontWeight: FontWeight.w800)),
+                        style: TextStyle(color: PivoColors.accent, fontWeight: FontWeight.w800)),
                   ),
                   title: Text(s.productName, style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text('${s.accountNo} · ${fmtMoney(s.available, s.currency)}'),
-                  trailing: _fromSavingsId == s.id ? const Icon(Icons.check_circle, color: PivoColors.accent) : null,
+                  trailing: _fromSavingsId == s.id ? Icon(Icons.check_circle, color: PivoColors.accent) : null,
                   onTap: () => Navigator.pop(ctx, s.id),
                 ),
             ],
@@ -340,7 +340,7 @@ class _LoansScreenState extends State<LoansScreen> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(border: InputBorder.none, isDense: true),
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 26, color: PivoColors.accent900),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 26, color: PivoColors.accent900),
                   onChanged: (_) => setState(() {}),
                 ),
               ],
@@ -385,7 +385,7 @@ class _LoansScreenState extends State<LoansScreen> {
                       backgroundColor: PivoColors.accent.withValues(alpha: 0.12),
                       child: Text(
                         account?.productName.isNotEmpty == true ? account!.productName[0] : 'S',
-                        style: const TextStyle(color: PivoColors.accent, fontWeight: FontWeight.w800),
+                        style: TextStyle(color: PivoColors.accent, fontWeight: FontWeight.w800),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -526,7 +526,7 @@ class _LoansScreenState extends State<LoansScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(next?['total'] ?? fmtMoney(0),
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: PivoColors.accent900)),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: PivoColors.accent900)),
                 const SizedBox(height: 4),
                 Text(
                   totalInst == 0 ? L.status : '$dueLeft of $totalInst instalments remaining',
@@ -589,7 +589,7 @@ class _LoansScreenState extends State<LoansScreen> {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Expanded(child: Text('View full schedule', style: TextStyle(fontWeight: FontWeight.w700, color: PivoColors.accent))),
                     Icon(Icons.chevron_right_rounded, color: PivoColors.accent),

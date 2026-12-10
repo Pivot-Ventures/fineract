@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reconciliation · Phaneroo SACCO</title>
+  <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/brand.css" />
+  <link rel="stylesheet" href="assets/accounting.css" />
+</head>
+<body data-page="reconciliation">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div class="status-bar" id="status-bar" role="alert" hidden></div>
+<div class="app-shell">
+
+<aside class="sidebar" id="sidebar" aria-label="Main navigation">
+  <div class="sidebar-brand">
+    <div class="brand-mark" aria-hidden="true" data-brand-mark>P</div>
+    <div class="brand-text"><strong data-brand="name">Phaneroo SACCO</strong><span data-brand="tagline">Member desk · UGX</span></div>
+  </div>
+  <nav class="sidebar-nav" aria-label="Sections">
+    <div class="nav-group"><div class="nav-group-label">Overview</div>
+      <a class="nav-link" data-nav="dashboard" href="dashboard.html"><span class="nav-icon" aria-hidden="true">▣</span> Dashboard</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Front office</div>
+      <a class="nav-link" data-nav="teller" href="teller.html"><span class="nav-icon" aria-hidden="true">💱</span> Teller day desk</a>
+      <a class="nav-link" data-nav="tellers" href="tellers.html"><span class="nav-icon" aria-hidden="true">🖥</span> Tellers &amp; cashiers</a>
+      <a class="nav-link" data-nav="cashier-eod" href="cashier-eod.html"><span class="nav-icon" aria-hidden="true">⚖</span> Cashier EOD / settle</a>
+      <a class="nav-link" data-nav="collections" href="collections.html"><span class="nav-icon" aria-hidden="true">📥</span> Collections / overdue</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Members</div>
+      <a class="nav-link" data-nav="clients" href="clients.html"><span class="nav-icon" aria-hidden="true">👤</span> Clients</a>
+      <a class="nav-link" data-nav="onboard" href="client-onboard.html"><span class="nav-icon" aria-hidden="true">＋</span> Onboard member</a>
+      <a class="nav-link" data-nav="groups" href="groups.html"><span class="nav-icon" aria-hidden="true">👥</span> Groups</a>
+      <a class="nav-link" data-nav="centres" href="centres.html"><span class="nav-icon" aria-hidden="true">⌖</span> Centres</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Portfolio</div>
+      <a class="nav-link" data-nav="loans" href="loans.html"><span class="nav-icon" aria-hidden="true">📋</span> Loans</a>
+      <a class="nav-link" data-nav="loan-apply" href="loan-apply.html"><span class="nav-icon" aria-hidden="true">✎</span> Loan application</a>
+      <a class="nav-link" data-nav="savings" href="savings.html"><span class="nav-icon" aria-hidden="true">💰</span> Savings &amp; deposits</a>
+      <a class="nav-link" data-nav="shares" href="shares.html"><span class="nav-icon" aria-hidden="true">◈</span> Shares</a>
+      <a class="nav-link" data-nav="fixed-deposits" href="fixed-deposits.html" data-perm="READ_FIXEDDEPOSITACCOUNT"><span class="nav-icon" aria-hidden="true">⏳</span> Fixed deposits</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Products</div>
+      <a class="nav-link" data-nav="products" href="products-loans.html"><span class="nav-icon" aria-hidden="true">🏷</span> Products &amp; charges</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Accounting</div>
+      <a class="nav-link" data-nav="accounting" href="accounting.html"><span class="nav-icon" aria-hidden="true">📒</span> Chart of accounts</a>
+      <a class="nav-link" data-nav="journals" href="journals.html"><span class="nav-icon" aria-hidden="true">☰</span> Journal entries</a>
+      <a class="nav-link" data-nav="journal" href="journal-entry.html"><span class="nav-icon" aria-hidden="true">✎</span> Create journal</a>
+      <a class="nav-link" data-nav="closing" href="closing-entries.html"><span class="nav-icon" aria-hidden="true">🔒</span> Closing entries</a>
+      <a class="nav-link" data-nav="mappings" href="financial-mappings.html"><span class="nav-icon" aria-hidden="true">↔</span> Financial mappings</a>
+      <a class="nav-link" data-nav="rules" href="accounting-rules.html"><span class="nav-icon" aria-hidden="true">⚙</span> Rules / frequent</a>
+      <a class="nav-link" data-nav="accruals" href="accruals.html"><span class="nav-icon" aria-hidden="true">⏱</span> Accruals / provisioning</a>
+      <a class="nav-link" data-nav="trial" href="trial-balance.html"><span class="nav-icon" aria-hidden="true">⚖</span> Trial balance</a>
+      <a class="nav-link" data-nav="is" href="income-statement.html"><span class="nav-icon" aria-hidden="true">📈</span> Income statement</a>
+      <a class="nav-link" data-nav="bs" href="balance-sheet.html"><span class="nav-icon" aria-hidden="true">📊</span> Balance sheet</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Organization</div>
+      <a class="nav-link" data-nav="offices" href="offices.html"><span class="nav-icon" aria-hidden="true">🏢</span> Offices / staff</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Reports</div>
+      <a class="nav-link" data-nav="reports" href="reports.html"><span class="nav-icon" aria-hidden="true">📊</span> Report catalog</a>
+      <a class="nav-link" data-nav="statement" href="member-statement.html"><span class="nav-icon" aria-hidden="true">📄</span> Member statement</a>
+    </div>
+    <div class="nav-group"><div class="nav-group-label">Admin</div>
+      <a class="nav-link" data-nav="staff" href="staff.html" data-perm="READ_STAFF"><span class="nav-icon" aria-hidden="true">🪪</span> Staff</a>
+      <a class="nav-link" data-nav="users" href="users.html" data-perm="READ_USER"><span class="nav-icon" aria-hidden="true">🔑</span> Users</a>
+      <a class="nav-link" data-nav="roles" href="roles.html" data-perm="READ_ROLE"><span class="nav-icon" aria-hidden="true">🛡</span> Roles &amp; permissions</a>
+    </div>
+  </nav>
+  <div class="sidebar-foot"><div id="sidebar-tenant" data-brand="name" data-brand-if-default>Phaneroo SACCO</div></div>
+</aside>
+
+  <div class="main">
+
+<header class="topbar">
+  <button class="mobile-toggle" type="button" data-toggle-sidebar aria-label="Open menu" aria-controls="sidebar">☰</button>
+  <div class="topbar-search" role="search"><span class="search-ico" aria-hidden="true">⌕</span>
+    <label for="global-search" class="sr-only">Search members, loans and savings</label>
+    <input id="global-search" type="search" placeholder="Search member, account no, phone…" /></div>
+  <span class="chip" id="office-chip" hidden></span>
+  <div class="topbar-right">
+    <span class="user-name" id="user-name"></span>
+    <div class="avatar" id="user-avatar" aria-hidden="true">?</div>
+    <button type="button" class="btn btn-sm btn-ghost" id="logout-btn">Log out</button>
+  </div>
+</header>
+
+    <main class="content" id="main-content">
+      <div class="page-header">
+        <div><h1>Reconciliation</h1><p class="page-sub">Match bank and payment-provider statements to member payments. Exceptions need a second person to approve.</p></div>
+        <div class="btn-group">
+          <button type="button" class="btn btn-ghost" id="rc-refresh">Refresh</button>
+          <button type="button" class="btn btn-ghost" id="rc-match" data-perm="CREATE_JOURNALENTRY">Run matching</button>
+          <button type="button" class="btn btn-ghost" id="rc-pull" data-perm="CREATE_JOURNALENTRY">Pull from providers</button>
+          <button type="button" class="btn btn-ghost" id="rc-fcheck" data-perm="CREATE_JOURNALENTRY">Check Fineract</button>
+        </div>
+      </div>
+
+      <div class="card"><div class="card-b">
+        <form class="filters" id="rc-period" novalidate>
+          <label for="rc-from">From</label><input id="rc-from" type="date" />
+          <label for="rc-to">To</label><input id="rc-to" type="date" />
+          <button type="submit" class="btn btn-sm">Show</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="rc-csv">Report CSV</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="rc-pdf">Report PDF</button>
+        </form>
+        <p class="text-muted small-note" id="rc-closed-note" hidden></p>
+      </div></div>
+
+      <div class="kpi-grid" id="rc-kpis">
+        <div class="kpi-card teal"><div class="kpi-label">Reconciled</div><div class="kpi-value" id="kpi-reconciled">—</div><div class="kpi-meta" id="kpi-reconciled-meta"></div></div>
+        <div class="kpi-card accent"><div class="kpi-label">Unreconciled</div><div class="kpi-value" id="kpi-unreconciled">—</div><div class="kpi-meta" id="kpi-unreconciled-meta"></div></div>
+        <div class="kpi-card accent"><div class="kpi-label">Disputed</div><div class="kpi-value" id="kpi-disputed">—</div><div class="kpi-meta" id="kpi-disputed-meta"></div></div>
+        <div class="kpi-card accent"><div class="kpi-label">Missing from statements</div><div class="kpi-value" id="kpi-missing">—</div><div class="kpi-meta" id="kpi-missing-meta"></div></div>
+        <div class="kpi-card"><div class="kpi-label">Failed / reversed</div><div class="kpi-value" id="kpi-failed">—</div><div class="kpi-meta" id="kpi-failed-meta"></div></div>
+        <div class="kpi-card"><div class="kpi-label">Resolved exceptions</div><div class="kpi-value" id="kpi-resolved">—</div><div class="kpi-meta" id="kpi-resolved-meta"></div></div>
+      </div>
+
+      <div class="card"><div class="card-h"><h2>By channel</h2></div>
+        <div class="card-b table-wrap"><table class="data" id="rc-channels">
+          <thead><tr><th scope="col">Channel</th><th scope="col" class="text-right">Reconciled</th><th scope="col" class="text-right">Unreconciled</th><th scope="col" class="text-right">Disputed</th><th scope="col" class="text-right">Failed</th><th scope="col" class="text-right">Resolved</th></tr></thead>
+          <tbody><tr class="loading-row"><td colspan="6">Loading…</td></tr></tbody>
+        </table></div></div>
+
+      <div data-tabs>
+        <div class="tabs">
+          <button class="tab active" data-tab="lines" type="button">Statement lines</button>
+          <button class="tab" data-tab="approvals" type="button">Approvals <span class="chip" id="rc-approvals-count">0</span></button>
+          <button class="tab" data-tab="exceptions" type="button">Intent exceptions</button>
+          <button class="tab" data-tab="import" type="button" data-perm="CREATE_JOURNALENTRY">Import statement</button>
+          <button class="tab" data-tab="days" type="button">Days &amp; reports</button>
+        </div>
+
+        <div class="tab-panel active" data-panel="lines">
+          <div class="card"><div class="card-b">
+            <form class="filters inline" id="rc-line-filter" role="search" novalidate>
+              <label for="rc-bucket" class="sr-only">Status</label>
+              <select id="rc-bucket"><option value="">All statuses</option><option value="unreconciled">Unreconciled</option><option value="disputed">Disputed</option><option value="reconciled">Reconciled</option><option value="failed">Failed / reversed</option><option value="resolved">Resolved</option></select>
+              <label for="rc-channel" class="sr-only">Channel</label>
+              <select id="rc-channel"><option value="">All channels</option><option value="mtn">MTN MoMo</option><option value="airtel">Airtel Money</option><option value="card">Card</option><option value="bank">Bank</option></select>
+              <label for="rc-q" class="sr-only">Search reference, narration or amount</label>
+              <input id="rc-q" type="search" placeholder="Reference, narration, amount…" />
+              <button type="submit" class="btn btn-sm">Filter</button>
+            </form>
+          </div>
+          <div class="card-b table-wrap"><table class="data" id="rc-lines">
+            <thead><tr><th scope="col">Date</th><th scope="col">Channel</th><th scope="col">Reference</th><th scope="col">Payer</th><th scope="col" class="text-right">Amount</th><th scope="col">Status</th><th scope="col">Why</th></tr></thead>
+            <tbody><tr class="loading-row"><td colspan="7">Loading…</td></tr></tbody>
+          </table></div>
+          <div class="pager" id="rc-pager"></div></div>
+
+          <div class="card" id="rc-detail" hidden>
+            <div class="card-h"><h2 id="rc-detail-title">Line</h2><button type="button" class="btn btn-sm btn-ghost" id="rc-detail-close">Close</button></div>
+            <div class="card-b">
+              <div class="meta-list" id="rc-detail-meta"></div>
+              <p class="text-muted" id="rc-detail-reason"></p>
+              <h3>Matched payment</h3>
+              <div id="rc-detail-intent" class="text-muted">None</div>
+              <h3>Candidates</h3>
+              <div class="table-wrap"><table class="data" id="rc-candidates">
+                <thead><tr><th scope="col">Intent</th><th scope="col">Reference</th><th scope="col">Status</th><th scope="col" class="text-right">Amount</th><th scope="col">Payer</th><th scope="col">Score</th><th scope="col"></th></tr></thead>
+                <tbody></tbody>
+              </table></div>
+              <h3>Resolve</h3>
+              <p class="text-muted small-note" id="rc-actions-note"></p>
+              <div class="btn-group" id="rc-actions" data-perm="CREATE_JOURNALENTRY">
+                <button type="button" class="btn btn-amber" data-propose="allocate">Allocate to member…</button>
+                <button type="button" class="btn btn-ghost" data-propose="not_ours">Not ours…</button>
+                <button type="button" class="btn btn-ghost" data-propose="refund_due">Refund due…</button>
+                <button type="button" class="btn btn-ghost" data-propose="write_off">Write off…</button>
+                <button type="button" class="btn btn-ghost" data-propose="accept">Accept with reason…</button>
+                <button type="button" class="btn btn-ghost" id="rc-reverse" hidden>Reverse wrong posting…</button>
+              </div>
+              <h3>History</h3>
+              <ul id="rc-history" class="rpt-items"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="approvals">
+          <div class="card"><div class="card-h"><h2>Waiting for a second person</h2></div>
+            <div class="card-b"><p class="text-muted small-note">You cannot approve a proposal you made. Reversals of Fineract postings need the REVERSE_JOURNALENTRY permission.</p></div>
+            <div class="card-b table-wrap"><table class="data" id="rc-proposals">
+              <thead><tr><th scope="col">#</th><th scope="col">Action</th><th scope="col">Item</th><th scope="col" class="text-right">Amount</th><th scope="col">Reason</th><th scope="col">Proposed by</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+              <tbody><tr class="loading-row"><td colspan="8">Loading…</td></tr></tbody>
+            </table></div></div>
+        </div>
+
+        <div class="tab-panel" data-panel="exceptions">
+          <div class="card"><div class="card-h"><h2>Payments without a statement line, or not right in Fineract</h2></div>
+            <div class="card-b table-wrap"><table class="data" id="rc-exceptions">
+              <thead><tr><th scope="col">Day</th><th scope="col">Kind</th><th scope="col">Payment</th><th scope="col">Channel</th><th scope="col" class="text-right">Amount</th><th scope="col">Detail</th><th scope="col"></th></tr></thead>
+              <tbody><tr class="loading-row"><td colspan="7">Loading…</td></tr></tbody>
+            </table></div></div>
+        </div>
+
+        <div class="tab-panel" data-panel="import">
+          <div class="card"><div class="card-h"><h2>Import a statement</h2></div>
+            <div class="card-b">
+              <div class="form-grid">
+                <div class="form-row"><label for="im-file">Statement file</label><input id="im-file" type="file" accept=".csv,.txt,.sta,.mt940,.940,.xml" /></div>
+                <div class="form-row"><label for="im-format">Format</label>
+                  <select id="im-format"><option value="csv">CSV export</option><option value="mt940">MT940 bank statement</option><option value="camt053">CAMT.053 (ISO 20022 XML)</option></select></div>
+                <div class="form-row" id="im-profile-row"><label for="im-profile">Column mapping</label><select id="im-profile"></select></div>
+                <div class="form-row" id="im-channel-row" hidden><label for="im-channel">Channel</label>
+                  <select id="im-channel"><option value="bank">Bank</option><option value="mtn">MTN MoMo</option><option value="airtel">Airtel Money</option><option value="card">Card</option></select></div>
+                <div class="form-row" id="im-provider-row" hidden><label for="im-provider">Bank / provider name</label><input id="im-provider" type="text" value="bank" maxlength="32" /></div>
+                <div class="form-row full" id="im-mapping-row"><label for="im-mapping">Mapping (JSON: column names for each field; edit to match the file)</label>
+                  <textarea id="im-mapping" rows="8" class="mono" spellcheck="false"></textarea>
+                  <span class="field-help">Fields: provider_ref, date, amount (or credit / debit), currency, payer, status, direction, narration. A list means “the first column present”.</span></div>
+                <div class="form-row" id="im-save-row"><label for="im-save-name">Save mapping as</label><input id="im-save-name" type="text" placeholder="e.g. stanbic_ugx" maxlength="40" /></div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="im-save">Save mapping</button>
+                <button type="button" class="btn" id="im-preview">Preview</button>
+                <button type="button" class="btn btn-amber" id="im-import" disabled>Import</button>
+              </div>
+              <div id="im-result" class="recon-box" hidden></div>
+            </div>
+            <div class="card-b table-wrap" id="im-preview-wrap" hidden><table class="data" id="im-preview-table">
+              <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">In/out</th><th scope="col" class="text-right">Amount</th><th scope="col">Payer</th><th scope="col">Provider status</th><th scope="col">Narration</th></tr></thead>
+              <tbody></tbody>
+            </table><ul id="im-errors" class="rpt-items text-muted small-note"></ul></div>
+          </div>
+          <div class="card"><div class="card-h"><h2>Recent imports</h2></div>
+            <div class="card-b table-wrap"><table class="data" id="rc-imports">
+              <thead><tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Source</th><th scope="col">File</th><th scope="col">Period</th><th scope="col" class="text-right">Lines</th><th scope="col" class="text-right">New</th><th scope="col" class="text-right">Already seen</th><th scope="col">By</th></tr></thead>
+              <tbody></tbody>
+            </table></div></div>
+        </div>
+
+        <div class="tab-panel" data-panel="days">
+          <div class="card"><div class="card-h"><h2>Days</h2></div>
+            <div class="card-b"><p class="text-muted small-note">A day can be closed once every exception is resolved or accepted. A closed day is locked: later changes need an administrator and are audited.</p></div>
+            <div class="card-b table-wrap"><table class="data" id="rc-days">
+              <thead><tr><th scope="col">Day</th><th scope="col">Status</th><th scope="col" class="text-right">Lines</th><th scope="col" class="text-right">Open items</th><th scope="col">Closed by</th><th scope="col"></th></tr></thead>
+              <tbody></tbody>
+            </table></div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+  <script src="assets/api.js"></script>
+  <script src="assets/brand.js"></script>
+  <script src="assets/app.js"></script>
+  <script src="assets/reconciliation.js"></script>
+</body>
+</html>

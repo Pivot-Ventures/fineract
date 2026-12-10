@@ -1,61 +1,112 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../models/models.dart';
 
 /// Member gateway base URL, fixed at build time:
 ///   flutter build apk --dart-define=GATEWAY_URL=https://desk.example.co.ug/mobile/api
+/// The web build defaults to the same origin it is served from (`<origin>/mobile/api`), so the
+/// member portal at `https://<domain>/member/` talks to `https://<domain>/mobile/api` with no CORS.
 /// The app never talks to Fineract directly and holds no staff credentials.
-const String kGatewayUrl = String.fromEnvironment('GATEWAY_URL', defaultValue: 'http://192.168.1.123:8700');
+const String kGatewayUrlDefine = String.fromEnvironment('GATEWAY_URL');
+
+String defaultGatewayUrl() {
+  if (kGatewayUrlDefine.isNotEmpty) return kGatewayUrlDefine;
+  if (kIsWeb) return '${Uri.base.origin}/mobile/api';
+  return 'http://192.168.1.123:8700';
+}
+
+/// Release builds must use https, except a web build opened on this machine (local smoke test).
+bool gatewayUrlAllowed(String url, {bool release = kReleaseMode}) {
+  if (!release || url.startsWith('https://')) return true;
+  final host = Uri.tryParse(url)?.host ?? '';
+  return kIsWeb && (host == 'localhost' || host == '127.0.0.1');
+}
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.code = '', this.status = 0});
+  ApiException(this.message, {this.code = '', this.status = 0, this.details});
   final String message;
   final String code;
   final int status;
+
+  /// Extra fields from the error body (e.g. field errors from registration).
+  final Map? details;
 
   /// The session ended (idle timeout, unlinked device): the app should lock.
   bool get sessionEnded => code == 'session_expired';
   bool get locked => status == 423;
 
+  /// HTTP 423 `suspended`: the Scheme suspended this membership. Every member call and sign-in
+  /// is refused until staff reactivate it.
+  bool get suspended => code == 'suspended';
+
+  /// The gateway does not offer this endpoint (module not deployed yet).
+  bool get notAvailable => status == 404 || status == 501 || status == 503;
+
   @override
   String toString() => message;
 }
 
+/// A file to upload (identity document, photo). Bytes are already compressed by the caller.
+class UploadFile {
+  UploadFile({required this.bytes, required this.filename, required this.contentType});
+  final Uint8List bytes;
+  final String filename;
+  final String contentType;
+}
+
 class GatewayApi {
-  GatewayApi({this.baseUrl = kGatewayUrl}) {
-    if (kReleaseMode && !baseUrl.startsWith('https://')) {
+  GatewayApi({String? baseUrl, http.Client? client})
+      : baseUrl = baseUrl ?? defaultGatewayUrl(),
+        _client = client ?? http.Client() {
+    if (!gatewayUrlAllowed(this.baseUrl)) {
       throw StateError('Release builds must use an https:// GATEWAY_URL');
     }
   }
 
   final String baseUrl;
+  final http.Client _client;
   String? token;
   String? deviceKey;
 
-  Future<dynamic> _send(String method, String path, [Object? body]) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final headers = <String, String>{'Accept': 'application/json'};
-    if (body != null) headers['Content-Type'] = 'application/json';
-    if (token != null) headers['Authorization'] = 'Bearer $token';
-    if (deviceKey != null) headers['X-Device-Key'] = deviceKey!;
-    late http.Response res;
+  static const _timeout = Duration(seconds: 45);
+
+  Uri _uri(String path, Map<String, Object?>? query) {
+    final u = Uri.parse('$baseUrl$path');
+    if (query == null) return u;
+    final q = <String, String>{
+      for (final e in query.entries)
+        if (e.value != null && '${e.value}'.isNotEmpty) e.key: '${e.value}',
+    };
+    return q.isEmpty ? u : u.replace(queryParameters: q);
+  }
+
+  Map<String, String> _headers({String? bearer, bool json = false, String accept = 'application/json'}) {
+    final h = <String, String>{'Accept': accept};
+    if (json) h['Content-Type'] = 'application/json';
+    final t = bearer ?? token;
+    if (t != null) h['Authorization'] = 'Bearer $t';
+    if (deviceKey != null) h['X-Device-Key'] = deviceKey!;
+    return h;
+  }
+
+  Future<http.Response> _run(Future<http.StreamedResponse> Function() send) async {
     try {
-      final f = method == 'GET'
-          ? http.get(uri, headers: headers)
-          : http.post(uri, headers: headers, body: body == null ? null : jsonEncode(body));
-      res = await f.timeout(const Duration(seconds: 45));
+      final streamed = await send().timeout(_timeout);
+      return await http.Response.fromStream(streamed).timeout(_timeout);
     } on TimeoutException {
-      throw ApiException('The SACCO system is taking too long to respond. Check your connection and try again.',
+      throw ApiException('The system is taking too long to respond. Check your connection and try again.',
           code: 'timeout');
-    } on SocketException {
-      throw ApiException('No connection. Check your internet and try again.', code: 'offline');
     } on http.ClientException {
+      // On mobile, socket errors arrive as ClientException too.
       throw ApiException('No connection. Check your internet and try again.', code: 'offline');
     }
+  }
+
+  dynamic _decode(http.Response res) {
     dynamic data;
     if (res.body.isNotEmpty) {
       try {
@@ -64,12 +115,59 @@ class GatewayApi {
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return data;
     final map = data is Map ? data : const {};
+    // Gateway errors are {"code", "message"}; FastAPI body validation errors are {"detail": [...]}.
+    var fallback = res.statusCode == 404
+        ? 'This service is not available yet.'
+        : 'Something went wrong (HTTP ${res.statusCode}). Try again.';
+    final detail = map['detail'];
+    if (map['message'] == null && detail is List && detail.isNotEmpty && detail.first is Map) {
+      final loc = (detail.first as Map)['loc'];
+      final field = loc is List && loc.isNotEmpty ? '${loc.last}' : '';
+      fallback = field.isEmpty ? 'Check the details you entered.' : 'Check the details you entered ($field).';
+    }
     throw ApiException(
-      (map['message'] ?? 'Something went wrong (HTTP ${res.statusCode}). Try again.').toString(),
-      code: (map['code'] ?? '').toString(),
+      (map['message'] ?? fallback).toString(),
+      code: (map['code'] ?? (detail is List ? 'invalid' : '')).toString(),
       status: res.statusCode,
+      details: map,
     );
   }
+
+  /// JSON request. Feature modules (lib/features/*/x_api.dart) build on this.
+  /// [bearer] overrides the session token (registration uses its own short-lived token).
+  Future<dynamic> request(String method, String path,
+      {Object? body, Map<String, Object?>? query, String? bearer, Map<String, String>? headers}) async {
+    final req = http.Request(method, _uri(path, query));
+    req.headers.addAll(_headers(bearer: bearer, json: body != null));
+    if (headers != null) req.headers.addAll(headers);
+    if (body != null) req.body = jsonEncode(body);
+    return _decode(await _run(() => _client.send(req)));
+  }
+
+  /// Binary download (statements, receipts). Errors still arrive as JSON.
+  Future<Uint8List> getBytes(String path, {Map<String, Object?>? query, String accept = 'application/pdf'}) async {
+    final req = http.Request('GET', _uri(path, query));
+    req.headers.addAll(_headers(accept: accept));
+    final res = await _run(() => _client.send(req));
+    if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
+    _decode(res);
+    throw ApiException('Download failed (HTTP ${res.statusCode}).', status: res.statusCode);
+  }
+
+  /// Multipart upload of documents. The gateway names each file part by its document kind
+  /// (`id_front`, `id_back`, `passport`, `selfie`, `other`), so [files] maps kind → file.
+  Future<dynamic> upload(String path, {required Map<String, UploadFile> files, Map<String, String>? headers}) async {
+    final req = http.MultipartRequest('POST', _uri(path, null));
+    req.headers.addAll(_headers());
+    if (headers != null) req.headers.addAll(headers);
+    for (final e in files.entries) {
+      req.files.add(http.MultipartFile.fromBytes(e.key, e.value.bytes,
+          filename: e.value.filename, contentType: MediaType.parse(e.value.contentType)));
+    }
+    return _decode(await _run(() => _client.send(req)));
+  }
+
+  Future<dynamic> _send(String method, String path, [Object? body]) => request(method, path, body: body);
 
   /// One key per confirmed money movement, so a retry after a dropped connection cannot double-post.
   static String newIdempotencyKey() {
@@ -99,6 +197,9 @@ class GatewayApi {
         'deviceName': deviceName,
       }) as Map;
 
+  /// Member PIN sign-in on the registered device: POST /v1/auth/login → {token, idleSeconds}.
+  /// Applicants (not yet approved) use POST /v1/register/login instead (registration_api.dart).
+  /// 423 `suspended` / `inactive` / `locked` when the membership or mobile banking is not usable.
   Future<Map> login({required String memberNo, required String pin, required String deviceKey}) async =>
       await _send('POST', '/v1/auth/login', {'memberNo': memberNo, 'pin': pin, 'deviceKey': deviceKey}) as Map;
 

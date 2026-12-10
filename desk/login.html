@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sign in · Phaneroo SACCO</title>
   <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/brand.css" />
 </head>
 <body data-page="login">
   <div class="status-bar" id="status-bar" role="alert" hidden></div>
@@ -18,8 +19,8 @@
     </svg>
     <main class="lb-main">
       <div class="login-card lb-card">
-        <img class="lb-logo" src="assets/phaneroo-logo.png" alt="Phaneroo" width="172" height="72" />
-        <h1 class="lb-title">Phaneroo SACCO member desk</h1>
+        <img class="lb-logo" src="assets/phaneroo-logo.png" alt="Phaneroo" width="172" height="72" data-brand-logo />
+        <h1 class="lb-title" data-brand="deskTitle">Phaneroo SACCO member desk</h1>
         <p class="hint">Sign in with your staff account.</p>
         <p class="login-notice" id="login-notice" role="status" hidden></p>
         <form id="login-form" novalidate>
@@ -51,13 +52,39 @@
           <p class="dialog-error" id="renew-error" role="alert" hidden></p>
           <button type="submit" class="btn lb-btn btn-block">Change password and sign in</button>
         </form>
+        <section id="tfa-step" hidden aria-labelledby="tfa-title">
+          <h2 class="lb-subtitle" id="tfa-title">Verify it’s you</h2>
+          <form id="tfa-method-form" novalidate>
+            <p class="hint" id="tfa-method-hint">Choose where to send your one-time sign-in code.</p>
+            <fieldset class="check-group mb-12" id="tfa-methods">
+              <legend class="sr-only">Delivery method</legend>
+            </fieldset>
+            <p class="dialog-error" id="tfa-method-error" role="alert" hidden></p>
+            <button type="submit" class="btn lb-btn btn-block" id="tfa-send">Send code</button>
+          </form>
+          <form id="tfa-code-form" novalidate hidden>
+            <p class="hint" id="tfa-sent-to" role="status"></p>
+            <div class="form-row mb-12">
+              <label for="tfa-code">One-time code</label>
+              <input id="tfa-code" type="text" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" spellcheck="false" autocapitalize="none" required />
+            </div>
+            <p class="dialog-error" id="tfa-code-error" role="alert" hidden></p>
+            <button type="submit" class="btn lb-btn btn-block" id="tfa-verify">Verify and sign in</button>
+            <div class="btn-group lb-tfa-links">
+              <button type="button" class="btn btn-sm btn-ghost" id="tfa-resend">Resend code</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="tfa-other" hidden>Use a different method</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="tfa-cancel">Cancel</button>
+            </div>
+          </form>
+        </section>
         <p class="lb-help">Forgot your password? Ask your branch admin.</p>
       </div>
-      <p class="lb-foot">Powered by Pivot · secured connection</p>
+      <p class="lb-foot" data-brand="poweredBy">Powered by Pivot · secured connection</p>
     </main>
   </div>
   <script src="assets/api.js"></script>
+  <script src="assets/brand.js"></script>
   <script src="assets/app.js"></script>
-  <script src="assets/pages.js"></script>
+  <script src="assets/login.js"></script>
 </body>
 </html>

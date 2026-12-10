@@ -93,6 +93,10 @@ services:
       FINERACT_MANAGEMENT_PROMETHEUS_ENABLED: "false"
       SPRINGDOC_API_DOCS_ENABLED: "false"
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      # Staff MFA: every Fineract user must present a one-time code (e-mailed; scripts/enable-2fa.sh) and
+      # then the Fineract-Platform-TFA-Token header. Only the gateway service user is exempt, through the
+      # BYPASS_TWOFACTOR permission (scripts/create-gateway-user.sh). Never grant it to a person.
+      FINERACT_SECURITY_2FA_ENABLED: ${FINERACT_2FA_ENABLED:-true}
       FINERACT_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS: https://${DESK_DOMAIN:?set in .env}
       # Client photos and documents must survive restarts (upstream default was /tmp).
       FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /data/content
@@ -145,12 +149,48 @@ services:
       # Member alerts (transfers, repayments, PIN and phone changes) via the alerts service.
       ALERTS_URL: http://alerts:8095
       ALERTS_SERVICE_KEY: ${ALERTS_SERVICE_KEY:-}
+      PUBLIC_BASE_URL: https://${DESK_DOMAIN}
+      GATEWAY_JOBS: "true"          # reminders, scheduled announcements, renewals (one process only)
+      LOG_FORMAT: ${GATEWAY_LOG_FORMAT:-json}
+      SENTRY_DSN: ${SENTRY_DSN:-}   # optional; empty = off (sentry-sdk is not in the image by default)
+      # Signs the QR code on digital membership cards. Rotating it invalidates every issued QR.
+      MEMBER_CARD_KEY: ${MEMBER_CARD_KEY:?set in .env (scripts/gen-secrets.sh)}
+      # Shared with the monitor service for /v1/ops/metrics.
+      MONITOR_KEY: ${MONITOR_KEY:?set in .env (scripts/gen-secrets.sh)}
+      SUPPORT_SLA_HOURS: ${SUPPORT_SLA_HOURS:-24}
+      # Push notifications (Firebase Cloud Messaging HTTP v1). Put the service-account JSON at
+      # ./secrets/fcm.json (mode 600). Empty path = push is logged only (mock mode).
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      # Member e-mail notifications. Empty SMTP_HOST = e-mail off.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      # Payments: production refuses mock/sandbox adapters, and no channel is offered to members
+      # until PAYMENTS_CHANNELS lists it (e.g. "mtn,airtel,card,bank") with live credentials in
+      # gateway.env. Reconciliation hashes payer numbers with RECON_PAYER_KEY (gen-secrets.sh).
+      PAYMENTS_REQUIRE_LIVE: "true"
+      PAYMENTS_CHANNELS: ${PAYMENTS_CHANNELS:-none}
+      RECON_PAYER_KEY: ${RECON_PAYER_KEY:?set in .env (scripts/gen-secrets.sh)}
+      RECON_REPORT_EMAILS: ${RECON_REPORT_EMAILS:-}
+      SCHEME_CONFIG: /data/scheme.json
+    # Provider credentials (MTN_*, AIRTEL_*, FLW_*, BANK_*): see gateway.env.example. Optional file.
+    env_file:
+      - path: ./gateway.env
+        required: false
     volumes:
       - gateway_data:/data
+      # Created (mode 700) by scripts/gen-secrets.sh; holds fcm.json when push is enabled.
+      - ./secrets:/run/secrets:ro
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,size=16m
-    networks: [backend]
+    # backend for Fineract and alerts; edge for outbound FCM (push) and SMTP (e-mail) only.
+    # Nothing is published: members reach it through Caddy.
+    networks: [backend, edge]
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health')"]
@@ -197,6 +237,53 @@ services:
       retries: 5
     logging: *logging
 
+  # Lightweight monitoring (no Prometheus): polls health, error rate, TLS expiry, disk space and
+  # backup freshness every MONITOR_INTERVAL seconds and alerts staff by e-mail and SMS on changes.
+  monitor:
+    build: ./monitor
+    image: pivot-sacco-monitor:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      gateway:
+        condition: service_started
+    environment:
+      MONITOR_INTERVAL: ${MONITOR_INTERVAL:-300}
+      MONITOR_STATE: /state/monitor-state.json
+      DESK_DOMAIN: ${DESK_DOMAIN}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+      FINERACT_HEALTH_URL: http://fineract:8080/fineract-provider/actuator/health
+      GATEWAY_URL: http://gateway:8000
+      ALERTS_URL: http://alerts:8095
+      CADDY_HOST: caddy
+      CADDY_TLS_PORT: "443"
+      MONITOR_KEY: ${MONITOR_KEY}
+      ALERTS_SERVICE_KEY: ${ALERTS_SERVICE_KEY:-}
+      MONITOR_ERROR_RATE: ${MONITOR_ERROR_RATE:-0.05}
+      MONITOR_DISK_MIN_FREE_PCT: ${MONITOR_DISK_MIN_FREE_PCT:-15}
+      MONITOR_CERT_WARN_DAYS: ${MONITOR_CERT_WARN_DAYS:-14}
+      MONITOR_BACKUP_MAX_AGE_HOURS: ${MONITOR_BACKUP_MAX_AGE_HOURS:-26}
+      MONITOR_REMIND_HOURS: ${MONITOR_REMIND_HOURS:-6}
+      BACKUP_DIR: /backups
+      MONITOR_EMAIL_TO: ${MONITOR_EMAIL_TO:-}
+      MONITOR_SMS_TO: ${MONITOR_SMS_TO:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+    volumes:
+      - monitor_state:/state
+      - ${BACKUP_DIR:-/var/backups/pivot-sacco}:/backups:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=8m
+    # backend to poll the services; edge for SMTP.
+    networks: [backend, edge]
+    mem_limit: 64m
+    logging: *logging
+
   caddy:
     image: caddy:2.10
     restart: unless-stopped
@@ -219,6 +306,7 @@ services:
     volumes:
       - ./caddy:/etc/caddy:ro
       - ../../desk:/srv/desk:ro
+      - ./member-web:/srv/member:ro   # flutter build web output (mobile_flutter/scripts/build-web.sh)
       - caddy_data:/data
       - caddy_config:/config
     networks: [backend, edge]
@@ -236,3 +324,4 @@ volumes:
   alerts_data:
   caddy_data:
   caddy_config:
+  monitor_state:

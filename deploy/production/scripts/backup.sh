@@ -1,17 +1,49 @@
 #!/usr/bin/env bash
 # Nightly backup: both Fineract databases (pg_dump custom format), role definitions, the member
-# gateway database and the client photo/document volume. Schedule it (cron / launchd / systemd timer), e.g.:
+# gateway database (members, payments, content, support enquiries and attachments, audit), alerts
+# data and the client photo/document volume. Schedule it (cron / launchd / systemd timer), e.g.:
 #   30 1 * * *  /opt/pivot-sacco/deploy/production/scripts/backup.sh >> /var/log/pivot-backup.log 2>&1
+#
+# Encryption: the backup is encrypted with age (https://age-encryption.org) to the PUBLIC key(s) in
+# BACKUP_AGE_RECIPIENT (comma-separated). The private key is kept OFF this server (two offline copies,
+# see docs/zera/operations.md) and is only needed to restore. Output:
+#   $BACKUP_DIR/<stamp>/backup.tar.age   encrypted tar of the files below (contains its own SHA256SUMS)
+#   $BACKUP_DIR/<stamp>/SHA256SUMS       checksum of the ciphertext (verifiable without the key)
+# Without a recipient it refuses to run, unless BACKUP_ALLOW_PLAINTEXT=true (old layout: plain files).
+# age comes from the host if installed (apt install age), else from a throwaway alpine:3.20 container.
 set -euo pipefail
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 cd "$(dirname "$0")/.."
 set -a; source ./.env; set +a
 
 : "${BACKUP_DIR:?}" "${BACKUP_RETENTION_DAYS:=30}"
+recipients="${BACKUP_AGE_RECIPIENT:-}"
+if [[ -z "$recipients" && "${BACKUP_ALLOW_PLAINTEXT:-false}" != true ]]; then
+  echo "Refusing to write an unencrypted backup: set BACKUP_AGE_RECIPIENT (age public key) in .env," >&2
+  echo "or BACKUP_ALLOW_PLAINTEXT=true for a test install." >&2
+  exit 1
+fi
+age_encrypt() { # stdin -> stdout, to every recipient
+  local args=() r
+  IFS=',' read -ra rs <<< "$recipients"
+  for r in "${rs[@]}"; do r="${r// /}"; [[ -n "$r" ]] && args+=(-r "$r"); done
+  if command -v age > /dev/null; then
+    age "${args[@]}"
+  else
+    docker run --rm -i alpine:3.20 sh -c 'apk add -q --no-cache age > /dev/null && exec age "$@"' _ "${args[@]}"
+  fi
+}
 tenant_db="${FINERACT_TENANT_DB_NAME:-fineract_default}"
 stamp="$(TZ=Africa/Kampala date +%Y%m%d-%H%M%S)"
-dest="$BACKUP_DIR/$stamp"
 umask 077
+if [[ -n "$recipients" ]]; then
+  # Plain files are staged in a hidden folder (same encrypted disk), then removed.
+  staging="$BACKUP_DIR/.staging-$stamp"
+  trap 'rm -rf "$staging"' EXIT
+  dest="$staging"
+else
+  dest="$BACKUP_DIR/$stamp"
+fi
 mkdir -p "$dest"
 
 dc() { docker compose "$@"; }
@@ -41,6 +73,17 @@ for db in fineract_tenants "$tenant_db"; do
   dc exec -T db pg_restore --list < "$dest/$db.dump" > /dev/null
 done
 (cd "$dest" && sha256 ./* > SHA256SUMS)
+
+if [[ -n "$recipients" ]]; then
+  final="$BACKUP_DIR/$stamp"
+  mkdir -p "$final"
+  tar -C "$dest" -cf - . | age_encrypt > "$final/backup.tar.age.part"
+  mv "$final/backup.tar.age.part" "$final/backup.tar.age"
+  (cd "$final" && sha256 backup.tar.age > SHA256SUMS)
+  rm -rf "$staging"
+  dest="$final"
+  echo "[$stamp] encrypted for: $recipients"
+fi
 echo "[$stamp] ok: $(du -sh "$dest" | cut -f1)"
 
 if [[ -n "${BACKUP_OFFSITE_CMD:-}" ]]; then

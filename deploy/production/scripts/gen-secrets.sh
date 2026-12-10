@@ -6,12 +6,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 umask 077
+# Secret files mounted read-only into the gateway (/run/secrets), e.g. fcm.json for push.
+mkdir -p secrets && chmod 700 secrets
 fill() { # line -> line with CHANGE_ME replaced by a random value
   if [[ "$1" == *=CHANGE_ME ]]; then printf '%s=%s\n' "${1%%=*}" "$(openssl rand -hex 24)"; else printf '%s\n' "$1"; fi
 }
 
 # Secrets that can be added to a running install (nothing was created with them yet).
-SAFE_TO_GENERATE=(ALERTS_SERVICE_KEY)
+SAFE_TO_GENERATE=(ALERTS_SERVICE_KEY MEMBER_CARD_KEY MONITOR_KEY RECON_PAYER_KEY)
 
 if [[ -e .env ]]; then
   added=()
