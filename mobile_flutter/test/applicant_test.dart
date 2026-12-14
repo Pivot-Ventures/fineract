@@ -117,4 +117,32 @@ void main() {
     expect(find.text('Membership suspended'), findsOneWidget);
     expect(find.textContaining('contact the Scheme office'), findsOneWidget);
   });
+
+  testWidgets('an applicant with no saved application signs back in with phone and PIN', (t) async {
+    Brand.current = Brand.zera;
+    final (state, fake) = await makeState();
+    final api = state.api;
+    final id = await submitApplication(api, phone: '256772123456', pin: '1357');
+    final tok = fake.regTokens.entries.firstWhere((e) => e.value == id).key;
+    await api.request('POST', '/v1/register/$id/submit', headers: {'X-Registration-Token': tok}, body: {
+      'acceptTerms': '2026-11', 'acceptPrivacy': true, 'acceptRules': true, 'pin': '1357', 'deviceKey': api.deviceKey, 'deviceName': 'Test phone',
+    });
+    // Nothing saved on the phone (reinstalled): the welcome flow, not the PIN screen.
+    expect(state.applicationId, isNull);
+
+    await expectLater(state.signInApplicant(phone: '0772123456', pin: '9999'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'wrong_pin')));
+    await state.signInApplicant(phone: '0772 123456', pin: '1357');
+    expect(state.phase, AuthPhase.applicant);
+    expect(state.applicationId, id);
+    state.lock(); // stops the idle-lock timer the sign-in started
+    await t.pump(const Duration(minutes: 10));
+  });
+
+  test('demo backend snapshot survives a restart', () {
+    final a = FakeBackend();
+    a.applications['app_1'] = {'phone': '256772123456', 'status': 'submitted', 'pin': '1357'};
+    final b = FakeBackend()..restore(a.snapshot());
+    expect(b.applications['app_1']?['status'], 'submitted');
+  });
 }

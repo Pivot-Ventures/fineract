@@ -4,6 +4,7 @@ import '../../brand/brand.dart';
 import '../../screens/login_screen.dart';
 import '../../theme.dart';
 import '../../widgets/ui.dart';
+import 'applicant_sign_in.dart';
 import 'draft_store.dart';
 import 'registration_flow.dart';
 
@@ -89,7 +90,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     onPressed: () => _open(const ActivationScreen(standalone: true)),
                     child: const Text('I am a member — set up this device'),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    key: const Key('welcome-applicant-sign-in'),
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    onPressed: () => _open(const ApplicantSignInScreen()),
+                    child: const Text('I already applied — sign in', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
                     'Already a member? You need an activation code from ${b.branchWord}.',
                     textAlign: TextAlign.center,

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'demo/demo_store.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'api/gateway_api.dart';
 import 'brand/brand.dart';
-import 'demo/fake_backend.dart';
 import 'features/registration/application_status_screen.dart';
 import 'features/registration/welcome_screen.dart';
 import 'screens/login_screen.dart';
@@ -26,7 +26,7 @@ Future<void> main() async {
   final state = kDemo
       ? AppState(
           demo: true,
-          api: GatewayApi(baseUrl: 'https://demo.invalid/mobile/api', client: FakeBackend(latency: const Duration(milliseconds: 350)).client()),
+          api: GatewayApi(baseUrl: 'https://demo.invalid/mobile/api', client: (await demoBackend()).client()),
         )
       : AppState();
   runApp(MemberApp(state: state));
