@@ -193,10 +193,12 @@ def test_first_welcome_has_logo_and_note_later_ones_do_not(env):
     assert len(img) == 1 and img[0]["mediaUrl"] == "https://testserver/v1/whatsapp/brand/zera-welcome.png"
     assert "Welcome to Zera Covenant Scheme" in img[0]["caption"] and "Multiplying the seed" in img[0]["caption"]
     assert last_buttons(r) == ["join", "member", "human"]
+    notes = [m for m in r if "Good to know" in (m.get("message") or "")][0]["message"]
+    assert "UGX 50,000" in notes and "UGX 20,000" in notes and "first 12 months" in notes and "Save. Invest. Build." in img[0]["caption"]
     png = c.get("/v1/whatsapp/brand/zera-welcome.png")
     assert png.status_code == 200 and png.content[:8] == b"\x89PNG\r\n\x1a\n" and png.headers["content-type"] == "image/png"
     r = chat.say("menu")                                   # not the first time: words and buttons only, no picture
-    assert "Welcome to Zera Covenant Scheme" in chat.texts(r)
+    assert "Welcome to Zera Covenant Scheme" in chat.texts(r) and "Good to know" not in chat.texts(r)
     assert not [m for m in r if m.get("mediaType")]
 
 

@@ -543,16 +543,33 @@ def brand() -> str:
 DEFAULT_TAGLINE = "Multiplying the seed of purpose, faith and legacy"
 
 
+def welcome_notes() -> str:
+    """The 'good to know' note of the first welcome. Wording follows https://zeracovenantscheme.org/;
+    every figure comes from the scheme config. brand.welcomeNotes (a list of lines) replaces it."""
+    cfgv = scheme.get()
+    custom = cfgv.get("brand", {}).get("welcomeNotes")
+    lines = custom if isinstance(custom, list) and custom else [
+        f"Joining fee {money(cfgv['fees']['joiningFee'])} (once) and an annual subscription of {money(cfgv['fees']['annualSubscription'])}",
+        f"One share is {money(cfgv['shares']['unitPrice'])}, and every member holds at least one",
+        f"Save at least {money(cfgv['savings']['monthlyMinimum'])} a month",
+        "Shares cannot be withdrawn in the first 12 months",
+        "In the first year the Scheme focuses on growing its capital; lending comes later",
+    ]
+    return ("*Good to know*\n" + "\n".join(f"• {x}" for x in lines)
+            + "\n\nMembership is open to eligible people in the Zera community and is approved by the Scheme.")
+
+
 def welcome(out: Out, s: dict, known: bool):
     _reset(s, "welcome")
     ctx = s.get("ctx") or {}
     tagline = scheme.get().get("brand", {}).get("tagline", DEFAULT_TAGLINE)
     buttons = (("join", "Join the Scheme"), ("member", "I'm already a member"), ("human", "Talk to a person"))
     note = (f"🌱 *Welcome to {brand()}*\n_{tagline}_\n\n"
-            "We are glad you are here. Join the Scheme, pay your contributions and save, all from WhatsApp.\n\n"
+            "A savings and investment community: *Save. Invest. Build.* Join, pay your contributions and save, all from WhatsApp.\n\n"
             "By continuing you agree that we may message you here about your membership. Reply STOP at any time to stop messages.")
     if ctx.get("first") and ctx.get("base"):
         out.image(f"{ctx['base'].rstrip('/')}/v1/whatsapp/brand/zera-welcome.png", note)
+        out.say(welcome_notes())
         out.ask("How can we help you today?", *buttons)
     else:
         out.ask(note + "\n\nHow can we help you today?", *buttons)
