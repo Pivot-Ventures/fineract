@@ -144,6 +144,33 @@ ThemeData buildAppTheme() {
         side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
       ),
     ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      headerBackgroundColor: PivoColors.accent,
+      headerForegroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      todayForegroundColor: WidgetStatePropertyAll(PivoColors.accent),
+      todayBorder: BorderSide(color: PivoColors.accent),
+      dayBackgroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? PivoColors.accent : null,
+      ),
+      yearBackgroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? PivoColors.accent : null,
+      ),
+      confirmButtonStyle: TextButton.styleFrom(foregroundColor: PivoColors.accent),
+      cancelButtonStyle: TextButton.styleFrom(foregroundColor: PivoColors.muted),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+    ),
     dividerTheme: DividerThemeData(color: Colors.black.withValues(alpha: 0.06), thickness: 1, space: 1),
   );
 }
