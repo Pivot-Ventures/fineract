@@ -21,14 +21,17 @@ for f in *.dump; do
   docker exec -i "$name" pg_restore -U postgres --no-owner -d "$db" < "$f"
 done
 
-tenant_db="$(ls *.dump | grep -v '^fineract_tenants' | head -1)"
-tenant_db="${tenant_db%.dump}"
+for f in *.dump; do
+tenant_db="${f%.dump}"
+[[ "$tenant_db" == fineract_tenants ]] && continue
+echo "== $tenant_db"
 docker exec "$name" psql -U postgres -d "$tenant_db" -At -F ' ' -c "
   select 'clients',       count(*) from m_client
   union all select 'savings accounts', count(*) from m_savings_account
   union all select 'loans',            count(*) from m_loan
   union all select 'journal entries',  count(*) from acc_gl_journal_entry
   union all select 'users',            count(*) from m_appuser"
+done
 if [[ -f gateway.sqlite3 ]]; then
   docker run --rm -v "$PWD/gateway.sqlite3:/g.sqlite3:ro" python:3.12-slim python -c "
 import sqlite3; c = sqlite3.connect('file:/g.sqlite3?mode=ro', uri=True)

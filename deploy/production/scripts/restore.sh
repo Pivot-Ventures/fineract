@@ -15,11 +15,17 @@ BACKUP_AGE_IDENTITY="$identity"   # never read the key path from .env: the key d
 source ./scripts/lib-backup.sh
 backup_open "$src"
 src="$BACKUP_SRC"
-tenant_db="${FINERACT_TENANT_DB_NAME:-fineract_default}"
+# Every database in the backup: the tenant store first, then each tenant (fineract_default, fineract_zera…).
+dbs=(fineract_tenants)
+for f in "$src"/*.dump; do
+  db="$(basename "$f" .dump)"; [[ "$db" == fineract_tenants ]] || dbs+=("$db")
+done
+[[ -f "$src/fineract_tenants.dump" && ${#dbs[@]} -ge 2 ]] || { echo "No tenant dumps in $src." >&2; exit 1; }
+echo "Restoring databases: ${dbs[*]}"
 vol() { docker compose config --format json | python3 -c "import sys,json; print(json.load(sys.stdin)['volumes']['$1']['name'])"; }
 
 docker compose stop caddy monitor gateway alerts fineract
-for db in fineract_tenants "$tenant_db"; do
+for db in "${dbs[@]}"; do
   docker compose exec -T db dropdb -U "$POSTGRES_SUPERUSER" --if-exists "$db" < /dev/null
   docker compose exec -T db createdb -U "$POSTGRES_SUPERUSER" -O "$FINERACT_DB_USER" "$db" < /dev/null
   docker compose exec -T db pg_restore -U "$POSTGRES_SUPERUSER" --no-owner --role="$FINERACT_DB_USER" -d "$db" < "$src/$db.dump"

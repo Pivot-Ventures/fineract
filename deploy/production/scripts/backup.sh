@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly backup: both Fineract databases (pg_dump custom format), role definitions, the member
+# Nightly backup: every Fineract database (tenant store + each tenant) (pg_dump custom format), role definitions, the member
 # gateway database (members, payments, content, support enquiries and attachments, audit), alerts
 # data and the client photo/document volume. Schedule it (cron / launchd / systemd timer), e.g.:
 #   30 1 * * *  /opt/pivot-sacco/deploy/production/scripts/backup.sh >> /var/log/pivot-backup.log 2>&1
@@ -49,7 +49,13 @@ mkdir -p "$dest"
 dc() { docker compose "$@"; }
 
 echo "[$stamp] backing up to $dest"
-for db in fineract_tenants "$tenant_db"; do
+# Every tenant database in the tenant store (a second scheme added with add-tenant.sh included).
+tenant_dbs="$(dc exec -T db psql -U "$POSTGRES_SUPERUSER" -d fineract_tenants -At \
+  -c "select distinct schema_name from tenant_server_connections order by 1" < /dev/null)"
+[[ -n "$tenant_dbs" ]] || tenant_dbs="$tenant_db"
+dbs=(fineract_tenants $tenant_dbs)
+echo "[$stamp] databases: ${dbs[*]}"
+for db in "${dbs[@]}"; do
   dc exec -T db pg_dump -U "$POSTGRES_SUPERUSER" -Fc --no-owner "$db" < /dev/null > "$dest/$db.dump"
 done
 dc exec -T db pg_dumpall -U "$POSTGRES_SUPERUSER" --roles-only < /dev/null > "$dest/roles.sql"
@@ -69,7 +75,7 @@ if ! dc exec -T alerts tar -C /app/data -czf - . < /dev/null > "$dest/alerts-dat
 fi
 
 # A dump that pg_restore cannot list is not a backup.
-for db in fineract_tenants "$tenant_db"; do
+for db in "${dbs[@]}"; do
   dc exec -T db pg_restore --list < "$dest/$db.dump" > /dev/null
 done
 (cd "$dest" && sha256 ./* > SHA256SUMS)

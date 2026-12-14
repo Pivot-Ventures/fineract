@@ -218,15 +218,12 @@ Data protection obligations (DPPA 2019), the personal-data inventory and retenti
 
 ## 12. A second tenant on the same stack (e.g. the Zera Covenant Scheme)
 
-Fineract keeps one database per tenant. There is no API to add one, so register it in the tenant store
-and let Fineract build it at the next start:
+Fineract keeps one database per tenant and has no API to add one. `scripts/add-tenant.sh` registers it
+in the tenant store (copying the default tenant's connection inside Postgres, so no password is typed)
+and restarts Fineract, which builds the new schema:
 
 ```bash
-docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "CREATE DATABASE fineract_zera OWNER fineract_app"'
-# then, in fineract_tenants: copy the default row of tenant_server_connections with schema_name
-# 'fineract_zera' (INSERT ... SELECT, so the password is never typed), and add a tenants row
-# (identifier 'zera', timezone 'Africa/Kampala') pointing at it.
-docker compose restart fineract     # Liquibase creates the new tenant's schema
+./scripts/add-tenant.sh zera "Zera Covenant Scheme"
 ```
 
 The new tenant starts with Fineract's default `mifos` / `password` admin: harden it straight away with
