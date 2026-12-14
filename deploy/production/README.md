@@ -216,6 +216,25 @@ Then `docker compose up -d --build gateway monitor`.
 
 Data protection obligations (DPPA 2019), the personal-data inventory and retention: `docs/zera/data-protection.md`.
 
+## 12. A second tenant on the same stack (e.g. the Zera Covenant Scheme)
+
+Fineract keeps one database per tenant. There is no API to add one, so register it in the tenant store
+and let Fineract build it at the next start:
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "CREATE DATABASE fineract_zera OWNER fineract_app"'
+# then, in fineract_tenants: copy the default row of tenant_server_connections with schema_name
+# 'fineract_zera' (INSERT ... SELECT, so the password is never typed), and add a tenants row
+# (identifier 'zera', timezone 'Africa/Kampala') pointing at it.
+docker compose restart fineract     # Liquibase creates the new tenant's schema
+```
+
+The new tenant starts with Fineract's default `mifos` / `password` admin: harden it straight away with
+`FINERACT_SCRIPT_TENANT=zera ./scripts/harden-tenant.sh`. The same variable targets
+`create-gateway-user.sh` and `enable-2fa.sh` at it. Staff choose the tenant on the Desk sign-in page.
+The gateway and alerts service serve one tenant each: set `GATEWAY_TENANT_ID=zera` in `.env` to point
+them at it (a stack that serves members of both tenants needs a second gateway).
+
 ## Not covered here (next steps before migration)
 
 - **Finance setup:**

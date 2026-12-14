@@ -16,7 +16,9 @@
 # Passwords and codes are read from the terminal and never written to disk or shown.
 
 fx_init() {
-  FX_TENANT="${FINERACT_TENANT_ID:-default}"
+  # FINERACT_SCRIPT_TENANT targets another tenant on the same stack (e.g. a second scheme), without
+  # touching FINERACT_TENANT_ID, which names the tenant Fineract creates on first boot.
+  FX_TENANT="${FINERACT_SCRIPT_TENANT:-${FINERACT_TENANT_ID:-default}}"
   FX_BASE="https://${DESK_DOMAIN}:${HTTPS_PORT:-443}/fineract-provider/api/v1"
   FX_TLS=(--resolve "${DESK_DOMAIN}:${HTTPS_PORT:-443}:127.0.0.1")
   FX_TFA="${FX_TFA:-}"
