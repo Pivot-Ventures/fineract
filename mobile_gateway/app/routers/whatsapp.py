@@ -606,14 +606,17 @@ async def _turn(msg: dict, ph: str, out: Out):
     if cmd == "start":
         _optin(ph, "in", "member_start")
         s0 = _load(ph)
+        s0["ctx"] = {"base": msg.get("base"), "first": True}    # joining (back) is a fresh welcome: show the banner
         welcome(out, s0, False)
         _save(ph, s0)
         return
     if _opted_out(ph):
         return
-    first = not _row("SELECT 1 FROM whatsapp_optin WHERE phone_hash=?", (ph,))
-    if first:
+    if not _row("SELECT 1 FROM whatsapp_optin WHERE phone_hash=?", (ph,)):
         _optin(ph, "in", "member_wrote_first")      # they messaged us first: we may answer them
+    # A new conversation (never seen, or the last one timed out) gets the banner and the notes.
+    live = _row("SELECT updated_at FROM whatsapp_sessions WHERE phone_hash=?", (ph,))
+    first = not (live and live["updated_at"] >= now() - cfg().session_hours * 3600)
     s = _load(ph)
     phone = e164(digits)
     s["ctx"] = {"phone": phone, "ip": _ip_for(digits), "base": msg.get("base"), "first": first}      # this turn only, never saved

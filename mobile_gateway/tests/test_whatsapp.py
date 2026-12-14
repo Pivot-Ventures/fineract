@@ -202,6 +202,18 @@ def test_first_welcome_has_logo_and_note_later_ones_do_not(env):
     assert not [m for m in r if m.get("mediaType")]
 
 
+def test_banner_returns_for_a_new_conversation_and_on_start(env):
+    c, core, outbox, sent, _ = env
+    chat = Chat(c, sent)
+    chat.say("Hi")
+    assert not [m for m in chat.say("menu") if m.get("mediaType")]
+    with main.store().conn() as db:                      # the last conversation timed out
+        db.execute("UPDATE whatsapp_sessions SET updated_at = updated_at - 7 * 86400")
+    assert [m for m in chat.say("Hi") if m.get("mediaType") == "IMAGE"]
+    chat.say("stop")
+    assert [m for m in chat.say("start") if m.get("mediaType") == "IMAGE"]
+
+
 def test_logo_failure_still_sends_the_welcome_words(env, monkeypatch):
     c, core, outbox, sent, _ = env
 
