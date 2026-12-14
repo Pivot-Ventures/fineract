@@ -101,7 +101,7 @@ def onboard(chat, outbox, nationality="ug", dob="17/05/1990"):
     return r
 
 
-def test_full_onboarding_then_payment(env):
+def test_full_onboarding_then_payment(env, monkeypatch):
     c, core, outbox, sent, fetched = env
     chat = Chat(c, sent)
     r = onboard(chat, outbox)
@@ -135,7 +135,7 @@ def test_full_onboarding_then_payment(env):
     ra = c.post(f"/v1/admin/applications/{app['id']}/approve", headers=OFFICER, json={})
     assert ra.status_code == 200, ra.text
     r = chat.say("menu")
-    assert last_buttons(r) == ["pay", "balances", "deposit"] and client["accountNo"] in chat.texts(r)
+    assert client["accountNo"] in chat.texts(r) and "6. Family" in chat.texts(r) and "7. Group" in chat.texts(r)
 
     # payments and balances go through the gateway as the member (stubbed here; Payments has its own tests)
     calls = []
@@ -161,14 +161,16 @@ def test_full_onboarding_then_payment(env):
                                              "purpose": "joining_fee", "receiptNo": "RCP-2026-1"})
         raise AssertionError(path)
 
-    whatsapp._as_member = fake_as_member
-    r = chat.say(button="balances")
+    monkeypatch.setattr(whatsapp, "_as_member", fake_as_member)
+    r = chat.say("2")
     assert "Savings balance: UGX 40,000" in chat.texts(r)
     chat.say("menu")
-    r = chat.say(button="pay")
+    r = chat.say("1")
     t = chat.texts(r)
     assert "1. Joining fee — UGX 50,000" in t and "Buy shares" in t
     r = chat.say("1")
+    assert last_buttons(r) == ["momo", "card", "bank"]
+    r = chat.say(button="momo")
     assert last_buttons(r) == ["yes", "other", "cancel"] and "MTN" in chat.texts(r)
     r = chat.say(button="yes")
     pay = [x for x in calls if x[2] == "/v1/payments" and x[1] == "POST"][0]
@@ -237,3 +239,210 @@ def test_media_links_must_be_public_https():
                 "https://db.internal/a", "https://[::1]/a"):
         assert whatsapp._safe_https(bad) is None
     assert whatsapp._safe_https("https://media.lipachat.com/a.jpg")
+
+
+# ---------------------------------------------------------------- everything after approval, against a stubbed gateway
+
+@pytest.fixture
+def member_chat(env, monkeypatch):
+    """A chat with an active member (row inserted directly) and a stub for the gateway calls made as that member."""
+    c, core, outbox, sent, fetched = env
+    with main.store().conn() as db:
+        db.execute("""INSERT INTO registration_applications (id, kind, status, channel, phone, client_id, account_no,
+                      created_at, updated_at) VALUES ('app_' || hex(randomblob(10)), 'individual', 'active', 'sms',
+                      '+256772123456', 7, '000000007', 1, 1)""")
+    calls = []
+    script = {}
+
+    async def stub(client_id, digits, method, path, **kw):
+        calls.append((method, path, kw.get("json"), kw.get("params")))
+        hit = script.get((method, path))
+        if callable(hit):
+            hit = hit(kw)
+        if hit is None:
+            raise AssertionError(f"unexpected call {method} {path}")
+        return hit
+
+    monkeypatch.setattr(whatsapp, "_as_member", stub)
+    return Chat(c, sent), c, sent, calls, script
+
+
+def J(body, status=200):
+    return httpx.Response(status, json=body)
+
+
+def test_card_and_bank_payments_give_a_link_or_instructions(member_chat):
+    chat, c, sent, calls, script = member_chat
+    script[("GET", "/v1/obligations")] = J({"actions": [{"kind": "annual_subscription", "amount": 20000}]})
+    script[("POST", "/v1/payments")] = lambda kw: J({
+        "id": "pi_9", "reference": "ZCS-CARD01", "amount": kw["json"]["amount"], "status": "pending",
+        "purpose": kw["json"]["purpose"], "checkoutUrl": "https://pay.example/checkout/abc",
+        "bankInstructions": {"bank": "Stanbic", "account": "9030001234"}})
+    chat.say("menu")
+    chat.say("1")
+    r = chat.say("1")
+    assert last_buttons(r) == ["momo", "card", "bank"]
+    assert "email" in chat.texts(chat.say(button="card")).lower()
+    r = chat.say("sarah@example.org")
+    assert "https://pay.example/checkout/abc" in chat.texts(r) and "ZCS-CARD01" in chat.texts(r)
+    post = [x for x in calls if x[0] == "POST"][0][2]
+    assert post["channel"] == "card" and post["payer"] == "sarah@example.org"
+    chat.say("1")
+    chat.say("1")
+    r = chat.say(button="bank")
+    assert "Stanbic" in chat.texts(r) and "ZCS-CARD01" in chat.texts(r)
+    assert [x for x in calls if x[0] == "POST"][-1][2]["channel"] == "bank"
+
+
+def test_receipts_statements_and_news(member_chat):
+    chat, c, sent, calls, script = member_chat
+    pdf = httpx.Response(200, content=b"%PDF-1.4 fake", headers={"content-type": "application/pdf"})
+    script[("GET", "/v1/payments")] = J({"items": [
+        {"id": "pi_1", "reference": "ZCS-AAA111", "amount": 50000, "status": "posted", "purpose": "joining_fee", "message": ""},
+        {"id": "pi_2", "reference": "ZCS-BBB222", "amount": 20000, "status": "failed", "purpose": "savings_deposit", "message": ""}]})
+    script[("GET", "/v1/receipts/pi_1.pdf")] = pdf
+    script[("GET", "/v1/savings/summary")] = J({"accounts": [{"id": 3, "accountNo": "000003"}], "totalBalance": 1})
+    script[("GET", "/v1/statements.pdf")] = pdf
+    script[("GET", "/v1/announcements")] = J({"items": [{"title": "AGM on 20 Dec", "summary": "All members are invited."}]})
+    chat.say("menu")
+    r = chat.say("4")
+    assert "ZCS-AAA111" in chat.texts(r) and "ZCS-BBB222" in chat.texts(r)
+    assert "not been completed" in chat.texts(chat.say("2"))
+    before = len(sent)
+    chat.say("1")
+    media = [m for m in sent[before:] if m.get("mediaType") == "DOCUMENT"]
+    assert len(media) == 1 and media[0]["filename"] == "Receipt-ZCS-AAA111.pdf" and media[0]["mediaUrl"].startswith("https://testserver/v1/whatsapp/files/")
+    path = media[0]["mediaUrl"].replace("https://testserver", "")
+    got = c.get(path)
+    assert got.status_code == 200 and got.content == b"%PDF-1.4 fake" and got.headers["content-type"] == "application/pdf"
+    assert c.get(path.rsplit("/", 2)[0] + "/wrong/x.pdf").status_code == 404
+    chat.say("menu")
+    before = len(sent)
+    chat.say("5")
+    assert any(m.get("mediaType") == "DOCUMENT" and m["filename"].startswith("Savings-statement") for m in sent[before:])
+    chat.say("menu")
+    assert "AGM on 20 Dec" in chat.texts(chat.say("9"))
+
+
+def test_update_details_goes_through_change_requests(member_chat):
+    chat, c, sent, calls, script = member_chat
+    script[("POST", "/v1/profile/change-requests")] = J({"applied": ["email"], "requests": [{"id": 1}]})
+    chat.say("menu")
+    assert "new phone" in chat.texts(chat.say("8") and chat.say("1")).lower()
+    chat.say("0772 555 666")
+    r = chat.say("new@example.org")
+    assert "sent to our staff for approval" in chat.texts(r) and "updated: email" in chat.texts(r)
+    sent_body = [x for x in calls if x[1] == "/v1/profile/change-requests"][0][2]
+    assert sent_body == {"kind": "contact", "changes": {"phone": "+256772555666", "email": "new@example.org"}}
+    chat.say("menu")
+    chat.say("8")
+    chat.say("3")
+    chat.say("Okello James")
+    chat.say("Brother")
+    r = chat.say("0752 000111")
+    assert [x for x in calls if x[1] == "/v1/profile/change-requests"][-1][2]["kind"] == "next_of_kin"
+
+
+def test_family_register_child_upload_docs_and_save_for_child(member_chat):
+    chat, c, sent, calls, script = member_chat
+    script[("GET", "/v1/children")] = J({"children": [
+        {"clientId": 31, "displayName": "Grace Auma", "ageYears": 9, "status": "active", "savingsId": 77, "balance": 20000},
+        {"clientId": 32, "displayName": "Ben Auma", "ageYears": 4, "status": "submitted", "savingsId": None}]})
+    script[("POST", "/v1/children")] = J({"clientId": 40, "displayName": "Joy Auma", "status": "submitted"})
+    script[("POST", "/v1/children/40/documents")] = J({})
+    script[("GET", "/v1/obligations")] = J({"actions": []})
+    script[("POST", "/v1/payments")] = lambda kw: J({"id": "pi_c", "reference": "ZCS-KID001", "amount": kw["json"]["amount"],
+                                                     "status": "pending", "purpose": kw["json"]["purpose"]})
+    chat.say("menu")
+    r = chat.say("6")
+    t = chat.texts(r)
+    assert "Grace Auma" in t and "UGX 20,000" in t and "waiting for staff" in t
+    assert "not active yet" in chat.texts(chat.say("2"))
+    chat.say("add")
+    chat.say("Joy")
+    chat.say("Auma")
+    chat.say("03/02/2019")
+    r = chat.say(button="parent")
+    assert "registered and waiting" in chat.texts(r) and "birth certificate" in chat.texts(r)
+    body = [x for x in calls if x[1] == "/v1/children" and x[0] == "POST"][0][2]
+    assert body == {"firstName": "Joy", "lastName": "Auma", "dateOfBirth": "2019-02-03", "relationship": "parent"}
+    r = chat.say(media=IMG)
+    assert "staff will verify" in chat.texts(r)
+    doc = [x for x in calls if x[1] == "/v1/children/40/documents"][0][2]
+    assert doc["kind"] == "birth_certificate" and doc["contentType"] == "image/jpeg" and doc["dataBase64"]
+    # saving for an active child uses the child purpose and the child's savings account
+    chat.say("menu")
+    chat.say("6")
+    r = chat.say("1")
+    assert "Grace" in chat.texts(r) and "How much" in chat.texts(r)
+    chat.say("20000")
+    chat.say(button="momo")
+    chat.say(button="yes")
+    post = [x for x in calls if x[1] == "/v1/payments" and x[0] == "POST"][-1][2]
+    assert post["purpose"] == "child_savings_deposit" and post["targetId"] == 77 and post["amount"] == 20000
+
+
+def test_group_registration_collects_signatories_owners_and_documents(member_chat):
+    chat, c, sent, calls, script = member_chat
+    script[("GET", "/v1/institutions")] = J({"institutions": [{"id": 5, "name": "Old Group", "status": "active"}]})
+    script[("GET", "/v1/approvals")] = J({"approvals": [{"id": "a1"}]})
+    created = []
+
+    def create(kw):
+        created.append(kw["json"])
+        return J({"id": 9, "name": "Kampala Youth Fellowship", "status": "submitted"})
+    script[("POST", "/v1/institutions")] = create
+    script[("POST", "/v1/institutions/9/documents")] = J({})
+    chat.say("menu")
+    r = chat.say("7")
+    assert "Old Group" in chat.texts(r) and "1 payment approval" in chat.texts(r) and "PIN" in chat.texts(r)
+    chat.say("add")
+    chat.say(button="legal")
+    chat.say("4")                                    # ngo
+    chat.say("Kampala Youth Fellowship")
+    chat.say("80020123")
+    chat.say("Ntinda, Kampala")
+    r = chat.say("0772 000 111")
+    assert "Beneficial owners" in chat.texts(r)
+    chat.say("Peter Okello")
+    chat.say("cf90052100abc1")
+    chat.say("ug")
+    r = chat.say("60")
+    assert "Added" in chat.texts(r)
+    r = chat.say("done")
+    assert "at least *2*" in chat.texts(r)
+    assert "need at least 2" in chat.texts(chat.say("done"))
+    r = chat.say("000000007")                        # their own number is refused
+    assert "different member" in chat.texts(r)
+    r = chat.say("000000012")
+    assert "DONE" in chat.texts(r)
+    r = chat.say("done")
+    assert "waiting for staff approval" in chat.texts(r) and "certificate" in chat.texts(r)
+    body = created[0]
+    assert body["kind"] == "legal" and body["category"] == "ngo" and body["registrationNo"] == "80020123"
+    assert body["signatories"] == [{"memberNo": "000000012"}] and body["phone"] == "+256772000111"
+    assert body["beneficialOwners"] == [{"name": "Peter Okello", "idNumber": "CF90052100ABC1", "nationality": "UG", "ownershipPct": 60.0}]
+    chat.say(media=IMG)
+    r = chat.say("skip")                             # constitution later
+    assert "Staff will review" in chat.texts(r)
+    assert [x for x in calls if x[1] == "/v1/institutions/9/documents"][0][2]["kind"] == "certificate"
+
+
+def test_staff_asks_for_more_information_and_member_resends(env):
+    c, core, outbox, sent, fetched = env
+    chat = Chat(c, sent)
+    onboard(chat, outbox)
+    for _ in range(3):
+        chat.say(media=IMG)
+    chat.say(button="submit")
+    with main.store().conn() as db:
+        app = dict(db.execute("SELECT * FROM registration_applications").fetchone())
+    r = c.post(f"/v1/admin/applications/{app['id']}/request-info", headers=OFFICER,
+               json={"message": "Your selfie is blurred.", "documents": ["selfie"]})
+    assert r.status_code == 200, r.text
+    r = chat.say("status")
+    assert "selfie is blurred" in chat.texts(r) and "selfie" in chat.texts(r).lower()
+    r = chat.say(media=IMG)
+    assert "sent your application back for review" in chat.texts(r)
+    with main.store().conn() as db:
+        assert db.execute("SELECT status FROM registration_applications").fetchone()[0] == "submitted"

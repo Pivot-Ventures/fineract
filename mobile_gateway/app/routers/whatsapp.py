@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS whatsapp_watch (
     phone      TEXT NOT NULL,                   -- deleted as soon as the result is sent
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS whatsapp_files (
+    token_hash TEXT PRIMARY KEY,                -- PDFs are served once to LipaChat at an unguessable link, 10 minutes
+    name       TEXT NOT NULL,
+    content    BLOB NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS whatsapp_status (
     message_id TEXT PRIMARY KEY,
     status     TEXT NOT NULL,
@@ -178,6 +184,12 @@ async def send_buttons(to: str, text: str, buttons: list[tuple[str, str]]) -> No
         "buttons": [{"id": i, "title": t[:20]} for i, t in buttons]})
 
 
+async def send_document(to: str, url: str, filename: str, caption: str) -> None:
+    await _post_lipachat("/api/v1/whatsapp/media", {
+        "messageId": uuid.uuid4().hex, "to": to, "from": cfg().sender, "mediaType": "DOCUMENT", "mediaUrl": url,
+        "filename": filename[:100], "caption": caption[:200]})
+
+
 class Out:
     """Collects the replies of one turn so a failure to send never loses the state change."""
 
@@ -190,11 +202,16 @@ class Out:
     def ask(self, text: str, *buttons: tuple[str, str]):
         self.items.append(("buttons", text, list(buttons)))
 
+    def document(self, url: str, filename: str, caption: str):
+        self.items.append(("doc", (url, filename, caption), None))
+
     async def flush(self):
         for kind, text, buttons in self.items:
             try:
                 if kind == "text":
                     await send_text(self.to, text)
+                elif kind == "doc":
+                    await send_document(self.to, *text)
                 else:
                     await send_buttons(self.to, text, buttons)
             except SendError as exc:
@@ -333,7 +350,7 @@ def _member_for(e164: str):
 
 
 def _latest_application(e164: str):
-    return _row("""SELECT id, status, decision_reason, info_request, account_no FROM registration_applications
+    return _row("""SELECT id, status, decision_reason, info_request, account_no, client_id FROM registration_applications
                    WHERE phone=? AND kind='individual' ORDER BY updated_at DESC LIMIT 1""", (e164,))
 
 
@@ -555,7 +572,7 @@ async def _turn(msg: dict, ph: str, out: Out):
         _optin(ph, "in", "member_wrote_first")      # they messaged us first: we may answer them
     s = _load(ph)
     phone = e164(digits)
-    s["ctx"] = {"phone": phone, "ip": _ip_for(digits)}      # this turn only, never saved
+    s["ctx"] = {"phone": phone, "ip": _ip_for(digits), "base": msg.get("base")}      # this turn only, never saved
     st = store()
 
     # 2. Global commands.
@@ -587,7 +604,10 @@ async def _turn(msg: dict, ph: str, out: Out):
         "country": _on_country, "otp_channel": _on_otp_channel, "otp_email": _on_otp_email, "otp": _on_otp,
         "details": _on_details, "documents": _on_documents, "review": _on_review, "submitted": _on_submitted,
         "menu": _on_menu, "pay_choose": _on_pay_choose, "pay_amount": _on_pay_amount, "pay_payer": _on_pay_payer,
-        "pay_number": _on_pay_number,
+        "pay_number": _on_pay_number, "pay_channel": _on_pay_channel, "pay_email": _on_pay_email,
+        "receipts": _on_receipts, "form": _on_form, "upd_choose": _on_upd_choose, "kids": _on_kids,
+        "child_docs": _on_child_docs, "orgs": _on_orgs, "org_people": _on_org_people, "org_docs": _on_org_docs,
+        "info_docs": _on_info_docs,
     }.get(s["state"], _on_idle)
     await handler(out, s, msg, phone, digits)
     _save(ph, s)
@@ -607,12 +627,6 @@ async def _home(out: Out, s: dict, phone: str, digits: str):
 
 async def _on_idle(out, s, msg, phone, digits):
     await _home(out, s, phone, digits)
-
-
-def _member_menu(out: Out, s: dict, member):
-    s.update(state="menu", data={}, app_id=None, token=None)
-    out.ask(f"Welcome back 👋 Member *{member['account_no']}*. What would you like to do?",
-            ("pay", "Pay now"), ("balances", "My balances"), ("deposit", "Deposit savings"))
 
 
 async def _on_welcome(out, s, msg, phone, digits):
@@ -889,7 +903,7 @@ async def _on_review(out, s, msg, phone, digits):
     # activation code when they install the app (README: Enrolment).
     pin = next(p for p in (f"{secrets.randbelow(10000):04d}" for _ in range(200)) if _pin_ok(p))
     body = {"acceptTerms": d["terms"], "acceptPrivacy": True, "acceptRules": True, "pin": pin,
-            "deviceKey": secrets.token_urlsafe(32), "deviceName": "WhatsApp"}
+            "deviceKey": _app_device_key(s["app_id"]), "deviceName": "WhatsApp"}
     async with _gw() as http:
         r = await http.post(f"/v1/register/{s['app_id']}/submit", json=body,
                             headers={"X-Registration-Token": s["token"] or "", "X-Forwarded-For": s["ctx"]["ip"]})
@@ -933,8 +947,12 @@ async def _on_submitted(out, s, msg, phone, digits):
         out.say("Your application is *pending review*. We will message you here and by SMS when it is decided.")
     elif st == "info_requested":
         info = json.loads(app["info_request"] or "{}")
-        out.say("We need a bit more from you: " + (info.get("message") or "please contact the Scheme office.")
-                + "\nPlease send the extra information through the website or visit the Scheme office.")
+        docs = [k for k in info.get("documents", []) if k in DOC_PROMPT]
+        out.say("We need a bit more from you: " + (info.get("message") or "please contact the Scheme office."))
+        if docs and app["client_id"]:
+            s["state"], s["data"] = "info_docs", {"need": docs}
+            return out.say(DOC_PROMPT[docs[0]])
+        out.say("Please contact the Scheme office to send it.")
     elif st == "rejected":
         out.say("We are sorry, your application was not approved." +
                 (f" Reason: {app['decision_reason']}" if app["decision_reason"] else "")
@@ -944,7 +962,29 @@ async def _on_submitted(out, s, msg, phone, digits):
     s["state"] = "submitted"
 
 
-# ---------------------------------------------------------------- member menu: balances and payments
+# ---------------------------------------------------------------- member menu
+
+MENU = ("What would you like to do? Reply with a number:\n"
+        "1. Pay fees, shares or savings\n2. My balances\n3. Save money (deposit)\n4. My payments and receipts\n"
+        "5. Statement (PDF)\n6. Family: children's accounts\n7. Group or organisation\n8. Update my details\n"
+        "9. News from the Scheme\n10. Talk to a person")
+
+MENU_ACTIONS = {
+    "1": "pay", "pay": "pay", "pay now": "pay", "2": "balances", "balances": "balances", "my balances": "balances",
+    "balance": "balances", "3": "deposit", "deposit": "deposit", "deposit savings": "deposit", "save": "deposit",
+    "4": "payments", "payments": "payments", "receipts": "payments", "receipt": "payments",
+    "5": "statement", "statement": "statement", "statements": "statement",
+    "6": "family", "family": "family", "children": "family", "child": "family",
+    "7": "group", "group": "group", "groups": "group", "organisation": "group", "organization": "group",
+    "8": "update", "update": "update", "profile": "update", "9": "news", "news": "news",
+    "announcements": "news", "10": "human",
+}
+
+
+def _member_menu(out: Out, s: dict, member):
+    s.update(state="menu", data={}, app_id=None, token=None)
+    out.say(f"Welcome 👋 Member *{member['account_no']}*.\n\n{MENU}")
+
 
 async def _on_menu(out, s, msg, phone, digits):
     member = _member_for(phone)
@@ -952,14 +992,31 @@ async def _on_menu(out, s, msg, phone, digits):
         return await _home(out, s, phone, digits)
     cmd = (msg["button_id"] or msg["text"]).strip().lower()
     cid = member["client_id"]
-    if cmd in ("balances", "my balances", "balance", "2"):
+    action = MENU_ACTIONS.get(cmd)
+    if action == "balances":
         return await _balances(out, cid, digits)
-    if cmd in ("pay", "pay now", "1"):
+    if action == "pay":
         return await _pay_start(out, s, cid, digits)
-    if cmd in ("deposit", "deposit savings", "3"):
-        s["data"] = {"purpose": "savings_deposit", "label": "Savings deposit"}
+    if action == "deposit":
+        s["data"] = {"purpose": "savings_deposit", "label": "Savings deposit", "amount": None}
         s["state"] = "pay_amount"
         return out.say("How much would you like to save? Send the amount in shillings, e.g. 20000.")
+    if action == "payments":
+        return await _my_payments(out, s, cid, digits)
+    if action == "statement":
+        return await _statement(out, s, cid, digits)
+    if action == "family":
+        return await _kids_home(out, s, cid, digits)
+    if action == "group":
+        return await _org_home(out, s, cid, digits)
+    if action == "update":
+        s["state"], s["data"] = "upd_choose", {}
+        return out.say("What would you like to change? Reply with a number:\n1. Phone number or email\n2. Home address\n3. Next of kin\n"
+                       "(Changes to your phone or next of kin are checked by our staff first.)")
+    if action == "news":
+        return await _news(out, cid, digits)
+    if action == "human":
+        return human(out)
     _member_menu(out, s, member)
 
 
@@ -979,8 +1036,10 @@ async def _balances(out: Out, cid: int, digits: str):
              f"This month's savings: {money(sv.get('thisMonth'))} of {money(sv.get('monthlyMinimum'))} minimum",
              f"Annual subscription: {str(sub.get('status', '—')).replace('_', ' ')}",
              f"Joining fee: {str(jf.get('status', '—')).replace('_', ' ')}"]
-    out.say("\n".join(lines) + "\n\nReply PAY to make a payment or MENU for the menu.")
+    out.say("\n".join(lines) + "\n\nReply MENU for the menu.")
 
+
+# ---- payments
 
 async def _pay_start(out: Out, s: dict, cid: int, digits: str):
     r = await _as_member(cid, digits, "GET", "/v1/obligations")
@@ -1012,11 +1071,11 @@ async def _on_pay_choose(out, s, msg, phone, digits):
     if not (raw.isdigit() and 1 <= int(raw) <= len(opts)):
         return out.say(f"Please reply with a number from 1 to {len(opts)}, or MENU to go back.")
     o = opts[int(raw) - 1]
-    s["data"] = {k: v for k, v in o.items()}
+    s["data"] = dict(o)
     if o["amount"] is None:
         s["state"] = "pay_amount"
         return out.say("How many shares?" if o.get("unit") else "How much? Send the amount in shillings, e.g. 20000.")
-    await _ask_payer(out, s, phone, digits)
+    await _ask_channel(out, s, phone, digits)
 
 
 async def _on_pay_amount(out, s, msg, phone, digits):
@@ -1031,7 +1090,52 @@ async def _on_pay_amount(out, s, msg, phone, digits):
         s["data"]["label"] = f"{n} share(s)"
     else:
         s["data"]["amount"] = n
-    await _ask_payer(out, s, phone, digits)
+    await _ask_channel(out, s, phone, digits)
+
+
+async def _ask_channel(out: Out, s: dict, phone: str, digits: str):
+    from ..payments import enabled_channels
+    on = enabled_channels()
+    ways = []
+    if "mtn" in on or "airtel" in on:
+        ways.append(("momo", "Mobile money"))
+    if "card" in on:
+        ways.append(("card", "Card"))
+    if "bank" in on:
+        ways.append(("bank", "Bank transfer"))
+    if not ways:
+        s.update(state="menu", data={})
+        return out.say("Payments are not open yet. Please try again later.")
+    s["state"] = "pay_channel"
+    s["data"]["ways"] = [w[0] for w in ways]
+    if len(ways) == 1:
+        return await _on_pay_channel(out, s, {"button_id": ways[0][0], "text": ""}, phone, digits)
+    out.ask(f"Pay *{money(s['data']['amount'])}* for {s['data']['label']}. How would you like to pay?", *ways)
+
+
+async def _on_pay_channel(out, s, msg, phone, digits):
+    cmd = (msg["button_id"] or msg["text"]).strip().lower()
+    cmd = {"mobile money": "momo", "bank transfer": "bank", "1": "momo"}.get(cmd, cmd)
+    if cmd not in s["data"].get("ways", []):
+        return out.say("Please tap one of the buttons, or MENU to go back.")
+    if cmd == "momo":
+        return await _ask_payer(out, s, phone, digits)
+    if cmd == "card":
+        s["state"] = "pay_email"
+        return out.say("Which *email address* should the card receipt go to?")
+    s["data"]["channel"], s["data"]["payer"] = "bank", ""
+    await _pay_go(out, s, phone, digits, {"id": None})
+
+
+async def _on_pay_email(out, s, msg, phone, digits):
+    try:
+        e = p_email(msg["text"])
+    except Bad as exc:
+        return out.say(str(exc))
+    if not e:
+        return out.say("We need an email address for card payments.")
+    s["data"]["channel"], s["data"]["payer"] = "card", e
+    await _pay_go(out, s, phone, digits, {"id": None})
 
 
 async def _ask_payer(out: Out, s: dict, phone: str, digits: str):
@@ -1077,13 +1181,15 @@ async def _pay_go(out: Out, s: dict, phone: str, digits: str, msg: dict):
     if not member:
         return await _home(out, s, phone, digits)
     d = s["data"]
+    channel = d.get("channel") or network_for(d["payer"])
     key = ("wa" + (msg.get("id") or secrets.token_hex(8)))[:64].ljust(8, "0")
-    body = {"purpose": d["purpose"], "amount": int(d["amount"]), "channel": network_for(d["payer"]), "payer": d["payer"],
+    body = {"purpose": d["purpose"], "amount": int(d["amount"]), "channel": channel, "payer": d.get("payer") or "",
             "idempotencyKey": key}
+    if d.get("target"):
+        body["targetId"] = int(d["target"])
     r = await _as_member(member["client_id"], digits, "POST", "/v1/payments", json=body)
     if r.status_code != 200:
-        code, message = _err(r)
-        out.say(f"We could not start that payment: {message}")
+        out.say(f"We could not start that payment: {_err(r)[1]}")
         return _member_menu(out, s, member)
     p = r.json()
     if p["status"] in ("failed", "expired"):
@@ -1091,19 +1197,499 @@ async def _pay_go(out: Out, s: dict, phone: str, digits: str, msg: dict):
         return _member_menu(out, s, member)
     _exec("INSERT OR REPLACE INTO whatsapp_watch (intent_id, client_id, phone, created_at) VALUES (?,?,?,?)",
           (p["id"], member["client_id"], digits, now()))
-    out.say(f"📲 Check your phone: approve the *{money(p['amount'])}* request with your mobile-money PIN. "
-            f"Reference *{p['reference']}*.\nWe will confirm here when it is received. "
-            "We never ask for your PIN in this chat.")
+    if channel == "card":
+        out.say(f"💳 Open this secure link to pay *{money(p['amount'])}* by card:\n{p.get('checkoutUrl')}\n"
+                f"Reference *{p['reference']}*. We will confirm here when it is received. Never share your card details in this chat.")
+    elif channel == "bank":
+        info = p.get("bankInstructions") or {}
+        lines = "\n".join(f"{k}: {v}" for k, v in info.items() if isinstance(v, (str, int)))
+        out.say(f"🏦 Pay *{money(p['amount'])}* by bank transfer and use this reference: *{p['reference']}*\n{lines}\n"
+                "Bank payments are confirmed by our team after the money reaches the account, so it can take a little time.")
+    else:
+        out.say(f"📲 Check your phone: approve the *{money(p['amount'])}* request with your mobile-money PIN. "
+                f"Reference *{p['reference']}*.\nWe will confirm here when it is received. "
+                "We never ask for your PIN in this chat.")
     s.update(state="menu", data={})
 
 
 async def _pay_status(out: Out, cid: int, digits: str):
     r = await _as_member(cid, digits, "GET", "/v1/payments", params={"limit": 1})
-    items = (r.json().get("items") if r.status_code == 200 and isinstance(r.json(), dict) else r.json()) if r.status_code == 200 else []
+    items = r.json().get("items", []) if r.status_code == 200 else []
     if not items:
         return out.say("You have no recent payments. Reply PAY to make one.")
     p = items[0]
     out.say(f"Latest payment *{p['reference']}*: {money(p['amount'])} for {p['purpose'].replace('_', ' ')}. {p['message'] or p['status']}")
+
+
+# ---- history, receipts, statements, news
+
+def _public_base(s: dict) -> str | None:
+    return s.get("ctx", {}).get("base")
+
+
+async def _deliver_pdf(out: Out, s: dict, resp: httpx.Response, filename: str, caption: str):
+    if resp.status_code != 200:
+        return out.say(_err(resp)[1])
+    base = _public_base(s)
+    if not base:
+        return out.say("PDF files are not available over WhatsApp on this setup. Please use the Zera app or website.")
+    out.document(_publish_file(base, resp.content, filename), filename, caption)
+
+
+async def _my_payments(out: Out, s: dict, cid: int, digits: str):
+    r = await _as_member(cid, digits, "GET", "/v1/payments", params={"limit": 5})
+    items = r.json().get("items", []) if r.status_code == 200 else []
+    if not items:
+        return out.say("You have no payments yet. Reply 1 to make one, or MENU.")
+    icon = {"posted": "✅", "succeeded": "✅", "failed": "❌", "expired": "⌛", "reversed": "↩️"}
+    lines = [f"{i + 1}. {icon.get(p['status'], '⏳')} {p['reference']} · {money(p['amount'])} · {p['purpose'].replace('_', ' ')}"
+             for i, p in enumerate(items)]
+    s["state"], s["data"] = "receipts", {"items": [{"id": p["id"], "status": p["status"], "ref": p["reference"]} for p in items]}
+    out.say("Your latest payments:\n" + "\n".join(lines) + "\n\nReply with a number to get the receipt (PDF), or MENU.")
+
+
+async def _on_receipts(out, s, msg, phone, digits):
+    member = _member_for(phone)
+    items = s["data"].get("items", [])
+    raw = msg["text"].strip()
+    if not member or not (raw.isdigit() and 1 <= int(raw) <= len(items)):
+        return out.say(f"Reply with a number from 1 to {len(items)}, or MENU.")
+    it = items[int(raw) - 1]
+    if it["status"] != "posted":
+        return out.say("There is no receipt yet: the payment has not been completed.")
+    r = await _as_member(member["client_id"], digits, "GET", f"/v1/receipts/{it['id']}.pdf")
+    await _deliver_pdf(out, s, r, f"Receipt-{it['ref']}.pdf", f"Receipt {it['ref']}")
+
+
+async def _statement(out: Out, s: dict, cid: int, digits: str):
+    rs = await _as_member(cid, digits, "GET", "/v1/savings/summary")
+    accounts = rs.json().get("accounts", []) if rs.status_code == 200 else []
+    if not accounts:
+        return out.say("You have no savings account to show a statement for yet.")
+    sent_any = False
+    for a in accounts[:2]:
+        r = await _as_member(cid, digits, "GET", "/v1/statements.pdf", params={"accountType": "savings", "accountId": a["id"]})
+        await _deliver_pdf(out, s, r, f"Savings-statement-{a.get('accountNo', a['id'])}.pdf", "Your savings statement")
+        sent_any = sent_any or r.status_code == 200
+    if sent_any:
+        out.say("Statements cover the current year to date. Reply MENU for more.")
+
+
+async def _news(out: Out, cid: int, digits: str):
+    r = await _as_member(cid, digits, "GET", "/v1/announcements", params={"limit": 3})
+    items = r.json().get("items", []) if r.status_code == 200 else []
+    if not items:
+        return out.say("There is no news from the Scheme right now. Reply MENU for the menu.")
+    out.say("📣 *News from the Scheme*\n\n" + "\n\n".join(
+        f"*{i.get('title', 'Announcement')}*" + (f"\n{str(i.get('summary') or i.get('body') or '')[:240]}" if (i.get('summary') or i.get('body')) else "")
+        for i in items) + "\n\nReply MENU for the menu.")
+
+
+# ---- generic question forms (profile updates, child, organisation)
+
+def _form_steps(name: str, vals: dict) -> list[dict]:
+    if name == "contact":
+        return [{"k": "phone", "q": "Your *new phone number*? Or reply SKIP.", "p": p_optional(p_phone)},
+                {"k": "email", "q": "Your *new email address*? Or reply SKIP.", "p": p_email}]
+    if name == "address":
+        return [{"k": "street", "q": "Your new *area or street*?", "p": p_text(2, 120)},
+                {"k": "district", "q": "Which *district or city*?", "p": p_text(2, 80)},
+                {"k": "country", "q": "Which *country*? Send the 2-letter code, e.g. UG.", "p": p_country}]
+    if name == "kin":
+        return [{"k": "name", "q": "Your next of kin's *full name*?", "p": p_text(2, 120)},
+                {"k": "relationship", "q": "Their relationship to you?", "p": p_text(2, 40)},
+                {"k": "phone", "q": "Their *phone number*?", "p": p_phone}]
+    if name == "child":
+        return [{"k": "first", "q": "The child's *first name*?", "p": p_name},
+                {"k": "last", "q": "The child's *surname*?", "p": p_name},
+                {"k": "dob", "q": "The child's *date of birth*? (DD/MM/YYYY)", "p": p_date()},
+                {"k": "relationship", "q": "Are you the child's parent or legal guardian?",
+                 "buttons": [("parent", "I am the parent"), ("guardian", "Legal guardian")]}]
+    if name == "org":
+        kind = vals.get("kind")
+        cats = _ORG_CATEGORIES.get(kind, ())
+        st = [{"k": "kind", "q": "What are you registering?", "buttons": [("legal", "Registered org"), ("informal", "Informal group")]}]
+        if kind:
+            st.append({"k": "category", "q": "What type is it? Reply with a number:\n" +
+                       "\n".join(f"{i + 1}. {c.replace('_', ' ').title()}" for i, c in enumerate(cats)), "options": list(cats)})
+            st.append({"k": "name", "q": "The *name* of the " + ("organisation" if kind == "legal" else "group") + "?", "p": p_text(3, 150)})
+            if kind == "legal":
+                st.append({"k": "reg_no", "q": "Its *registration number* (as on the certificate)?", "p": p_text(3, 50)})
+            st.append({"k": "address", "q": "Its *address or location*? Or SKIP.", "p": p_optional(p_text(3, 200))})
+            st.append({"k": "contact", "q": "A *contact phone number* for it? Or SKIP.", "p": p_optional(p_phone)})
+        return st
+    return []
+
+
+_ORG_CATEGORIES = {
+    "legal": ("ministry_department", "business", "registered_organisation", "ngo", "church", "other"),
+    "informal": ("savings_group", "fellowship", "ministry_group", "other"),
+}
+
+
+async def _form_ask(out: Out, s: dict, phone: str, digits: str):
+    name, vals = s["data"]["form"], s["data"]["vals"]
+    step = next((x for x in _form_steps(name, vals) if x["k"] not in vals), None)
+    if step is None:
+        return await FORM_DONE[name](out, s, phone, digits)
+    s["state"] = "form"
+    if step.get("buttons"):
+        out.ask(step["q"], *step["buttons"])
+    else:
+        out.say(step["q"])
+
+
+def _form_begin(name: str, s: dict, **extra):
+    s["state"], s["data"] = "form", {"form": name, "vals": {}, **extra}
+
+
+async def _on_form(out, s, msg, phone, digits):
+    name, vals = s["data"]["form"], s["data"]["vals"]
+    step = next((x for x in _form_steps(name, vals) if x["k"] not in vals), None)
+    if step is None:
+        return await _form_ask(out, s, phone, digits)
+    raw = (msg["button_id"] or msg["text"]).strip()
+    try:
+        if step.get("buttons"):
+            val = next((i for i, t in step["buttons"] if raw.lower() in (i, t.lower())), None)
+            if val is None:
+                raise Bad("Please tap one of the buttons.")
+        elif step.get("options"):
+            if not (raw.isdigit() and 1 <= int(raw) <= len(step["options"])):
+                raise Bad(f"Please reply with a number from 1 to {len(step['options'])}.")
+            val = step["options"][int(raw) - 1]
+        else:
+            val = step["p"](raw)
+    except Bad as exc:
+        return out.say(str(exc))
+    vals[step["k"]] = val
+    await _form_ask(out, s, phone, digits)
+
+
+async def _on_upd_choose(out, s, msg, phone, digits):
+    cmd = msg["text"].strip()
+    name = {"1": "contact", "2": "address", "3": "kin"}.get(cmd)
+    if not name:
+        return out.say("Please reply 1, 2 or 3, or MENU to go back.")
+    _form_begin(name, s)
+    await _form_ask(out, s, phone, digits)
+
+
+async def _done_profile(out, s, phone, digits):
+    member = _member_for(phone)
+    name, v = s["data"]["form"], s["data"]["vals"]
+    if name == "contact":
+        if not (v.get("phone") or v.get("email")):
+            _form_begin("contact", s)
+            out.say("You skipped both. Please give a new phone number or email.")
+            return await _form_ask(out, s, phone, digits)
+        kind, changes = "contact", {k: v[k] for k in ("phone", "email") if v.get(k)}
+    elif name == "address":
+        kind, changes = "address", {"street": v["street"], "district": v["district"], "country": v["country"]}
+    else:
+        kind, changes = "next_of_kin", dict(v)
+    r = await _as_member(member["client_id"], digits, "POST", "/v1/profile/change-requests", json={"kind": kind, "changes": changes})
+    if r.status_code != 200:
+        out.say(_err(r)[1] + " Reply 8 to try again, or MENU.")
+    else:
+        j = r.json()
+        bits = []
+        if j.get("applied"):
+            bits.append("updated: " + ", ".join(j["applied"]))
+        if j.get("requests"):
+            bits.append("sent to our staff for approval")
+        out.say("✅ Done. Your details were " + " and ".join(bits or ["received"]) + ". Reply MENU for the menu.")
+    s.update(state="menu", data={})
+
+
+# ---- family: children's accounts (SoW 4.2)
+
+async def _kids_home(out: Out, s: dict, cid: int, digits: str):
+    r = await _as_member(cid, digits, "GET", "/v1/children")
+    if r.status_code != 200:
+        return out.say(_err(r)[1])
+    kids = r.json().get("children", [])
+    s["state"] = "kids"
+    s["data"] = {"kids": [{"id": k["clientId"], "name": k["displayName"], "savings": k.get("savingsId"),
+                           "active": k["status"] == "active"} for k in kids]}
+    label = {"active": "✅ active", "submitted": "⏳ waiting for staff to verify", "transition_due": "🎂 turning 18",
+             "rejected": "❌ not approved"}
+    lines = [f"{i + 1}. {k['displayName']} (age {k.get('ageYears', '?')}) — {label.get(k['status'], k['status'])}"
+             + (f", savings {money(k['balance'])}" if k.get("balance") is not None else "") for i, k in enumerate(kids)]
+    out.say(("Your family accounts:\n" + "\n".join(lines) if lines else "You have no children registered yet.")
+            + "\n\nReply ADD to register a child, a number to save for that child, or MENU.")
+
+
+async def _on_kids(out, s, msg, phone, digits):
+    cmd = msg["text"].strip().lower()
+    if cmd == "add":
+        _form_begin("child", s)
+        out.say("Let's register your child. You will need their birth certificate.")
+        return await _form_ask(out, s, phone, digits)
+    kids = s["data"].get("kids", [])
+    if cmd.isdigit() and 1 <= int(cmd) <= len(kids):
+        k = kids[int(cmd) - 1]
+        if not (k["active"] and k["savings"]):
+            return out.say(f"{k['name']}'s account is not active yet. We will message you once staff have verified it.")
+        s["data"] = {"purpose": "child_savings_deposit", "target": k["savings"], "label": f"savings for {k['name']}", "amount": None}
+        s["state"] = "pay_amount"
+        return out.say(f"How much would you like to save for {k['name']}? Send the amount in shillings, e.g. 20000.")
+    out.say("Reply ADD to register a child, a number to save for a child, or MENU.")
+
+
+async def _done_child(out, s, phone, digits):
+    member = _member_for(phone)
+    v = s["data"]["vals"]
+    body = {"firstName": v["first"], "lastName": v["last"], "dateOfBirth": v["dob"], "relationship": v["relationship"]}
+    r = await _as_member(member["client_id"], digits, "POST", "/v1/children", json=body)
+    if r.status_code != 200:
+        out.say(_err(r)[1] + " Reply 6 to try again, or MENU.")
+        return s.update(state="menu", data={})
+    cid = r.json().get("clientId") or r.json().get("child", {}).get("clientId")
+    need = ["birth_certificate"] + (["guardianship_proof"] if v["relationship"] == "guardian" else [])
+    s["state"], s["data"] = "child_docs", {"child": cid, "need": need}
+    out.say(f"✅ {v['first']} is registered and waiting for verification.")
+    _prompt_json_doc(out, s["data"], "Send a clear photo of the child's *{label}*.")
+
+
+DOC_LABEL = {"birth_certificate": "birth certificate", "guardianship_proof": "guardianship document (court order or letter)",
+             "certificate": "certificate of registration", "constitution": "constitution or by-laws"}
+
+
+def _prompt_json_doc(out: Out, data: dict, template: str):
+    out.say(template.format(label=DOC_LABEL[data["need"][0]]) + " Or reply SKIP to send it later at the Scheme office.")
+
+
+async def _json_doc_turn(out, s, msg, digits, path_fmt: str, done):
+    """Shared by child and organisation document steps: one photo or PDF per required document."""
+    data = s["data"]
+    if msg["text"].strip().lower() == "skip":
+        data["need"].pop(0)
+    else:
+        if not msg.get("media_url"):
+            return out.say("Please send the photo or PDF here in the chat, or reply SKIP.")
+        got = await _fetch_media(msg["media_url"])
+        if not got:
+            return out.say("We could not read that file. Send a JPEG, PNG or PDF under 5 MB, or reply SKIP.")
+        raw, ctype = got
+        import base64
+        kind = data["need"][0]
+        member = _member_for(s["ctx"]["phone"])
+        r = await _as_member(member["client_id"], digits, "POST", path_fmt.format(id=data.get("child") or data.get("org")),
+                             json={"kind": kind, "fileName": f"{kind}.{ {'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf'}[ctype] }",
+                                   "contentType": ctype, "dataBase64": base64.b64encode(raw).decode()})
+        if r.status_code != 200:
+            return out.say(_err(r)[1] + " Please try again, or reply SKIP.")
+        data["need"].pop(0)
+        out.say("Got it ✅")
+    if data["need"]:
+        return _prompt_json_doc(out, data, "Next, the *{label}*.")
+    await done(out, s)
+
+
+async def _on_child_docs(out, s, msg, phone, digits):
+    async def done(out, s):
+        s.update(state="menu", data={})
+        out.say("Thank you. Our staff will verify the guardianship and open the savings account; we will message you when it is ready. "
+                "Reply MENU for the menu.")
+    await _json_doc_turn(out, s, msg, digits, "/v1/children/{id}/documents", done)
+
+
+# ---- groups and institutions (SoW 4.1)
+
+def _approvals_needed() -> int:
+    return int((scheme.get().get("institutions") or {}).get("defaultApprovalsRequired", 2))
+
+
+async def _org_home(out: Out, s: dict, cid: int, digits: str):
+    r = await _as_member(cid, digits, "GET", "/v1/institutions")
+    if r.status_code != 200:
+        return out.say(_err(r)[1])
+    orgs = r.json().get("institutions", [])
+    ra = await _as_member(cid, digits, "GET", "/v1/approvals")
+    waiting = len(ra.json().get("approvals", [])) if ra.status_code == 200 else 0
+    label = {"active": "✅ active", "submitted": "⏳ waiting for staff approval", "rejected": "❌ not approved",
+             "suspended": "⏸ suspended"}
+    lines = [f"{i + 1}. {o['name']} — {label.get(o['status'], o['status'])}" for i, o in enumerate(orgs)]
+    s["state"], s["data"] = "orgs", {}
+    out.say(("Your groups and organisations:\n" + "\n".join(lines) if lines else "You have no group or organisation yet.")
+            + (f"\n\n⚠️ *{waiting} payment approval(s) are waiting for you.* For your security, approvals need your PIN, so "
+               "please approve them in the Zera app." if waiting else "")
+            + "\n\nReply ADD to register a group or organisation, or MENU.")
+
+
+async def _on_orgs(out, s, msg, phone, digits):
+    if msg["text"].strip().lower() == "add":
+        _form_begin("org", s)
+        out.say("Let's register your group or organisation. You are the representative, and every signatory must already be an "
+                "active Zera member.")
+        return await _form_ask(out, s, phone, digits)
+    out.say("Reply ADD to register a group or organisation, or MENU.")
+
+
+async def _done_org(out, s, phone, digits):
+    v = s["data"]["vals"]
+    s["data"] = {"org": None, "vals": v, "owners": [], "sig": [], "members": [], "step": "owners" if v["kind"] == "legal" else "sig"}
+    s["state"] = "org_people"
+    if v["kind"] == "legal":
+        out.say("Beneficial owners (people who own 25% or more, if any). Send the *full name* of the first owner, or DONE if none.")
+    else:
+        _ask_signatory(out, s)
+
+
+def _ask_signatory(out: Out, s: dict):
+    need = _approvals_needed()
+    have = len(s["data"]["sig"]) + 1      # the applicant is a signatory
+    out.say(f"Signatories approve payments for the {'organisation' if s['data']['vals']['kind'] == 'legal' else 'group'}. "
+            f"You are the first; at least *{need}* are needed, you have {have}.\n"
+            "Send the *member number* of the next signatory (they must be an active adult member)"
+            + (", or DONE." if have >= need else "."))
+
+
+async def _on_org_people(out, s, msg, phone, digits):
+    d = s["data"]
+    raw = msg["text"].strip()
+    low = raw.lower()
+    if d["step"] == "owners":
+        o = d.setdefault("owner", {})
+        if "name" not in o:
+            if low == "done":
+                d["step"] = "sig"
+                return _ask_signatory(out, s)
+            try:
+                o["name"] = p_text(2, 150)(raw)
+            except Bad as exc:
+                return out.say(str(exc))
+            return out.say("Their *ID number*?")
+        if "id" not in o:
+            try:
+                o["id"] = p_idnum(raw)
+            except Bad as exc:
+                return out.say(str(exc))
+            return out.say("Their nationality? Send the 2-letter code, e.g. UG.")
+        if "nat" not in o:
+            try:
+                o["nat"] = p_country(raw)
+            except Bad as exc:
+                return out.say(str(exc))
+            return out.say("What *percentage* do they own? e.g. 40")
+        try:
+            pct = float(raw.replace("%", ""))
+            if not 0 <= pct <= 100:
+                raise ValueError
+        except ValueError:
+            return out.say("Please send a number between 0 and 100.")
+        d["owners"].append({"name": o["name"], "idNumber": o["id"], "nationality": o["nat"], "ownershipPct": pct})
+        d.pop("owner")
+        return out.say("Added ✅. Send the *full name* of the next owner, or DONE.")
+    member = _member_for(s["ctx"]["phone"])
+    if d["step"] == "sig":
+        if low == "done":
+            if len(d["sig"]) + 1 < _approvals_needed():
+                return out.say(f"You need at least {_approvals_needed()} signatories including you.")
+            if d["vals"]["kind"] == "informal":
+                d["step"] = "members"
+                return out.say("Now the other *group members*. Send a *member number*, or DONE if the signatories are the only members.")
+            return await _create_org(out, s, member, digits)
+        num = re.sub(r"\D", "", raw)
+        if not num or num == re.sub(r"\D", "", member["account_no"] or ""):
+            return out.say("Please send a different member's number (digits only).")
+        if num in d["sig"]:
+            return out.say("That member is already added.")
+        d["sig"].append(num)
+        return _ask_signatory(out, s)
+    # informal group members
+    if low == "done":
+        return await _create_org(out, s, member, digits)
+    num = re.sub(r"\D", "", raw)
+    if not num:
+        return out.say("Send a member number, or DONE.")
+    d["members"].append(num)
+    out.say(f"Added ✅ ({len(d['members'])}). Send another member number, or DONE.")
+
+
+async def _create_org(out: Out, s: dict, member, digits: str):
+    d, v = s["data"], s["data"]["vals"]
+    body = {"kind": v["kind"], "category": v["category"], "name": v["name"],
+            "signatories": [{"memberNo": n} for n in d["sig"]], "members": [{"memberNo": n} for n in d["members"]],
+            "beneficialOwners": d["owners"], "applicantIsSignatory": True}
+    if v.get("reg_no"):
+        body["registrationNo"] = v["reg_no"]
+    if v.get("address"):
+        body["address"] = v["address"]
+    if v.get("contact"):
+        body["phone"] = v["contact"][-20:]
+    r = await _as_member(member["client_id"], digits, "POST", "/v1/institutions", json=body)
+    if r.status_code != 200:
+        code, message = _err(r)
+        out.say(message)
+        if code in ("not_enough_signatories", "not_active", "minor", "suspended", "not_individual", "not_found", "bad_member"):
+            d["sig"], d["members"], d["step"] = [], [], "sig"
+            return _ask_signatory(out, s)
+        s.update(state="menu", data={})
+        return out.say("Reply 7 to start again, or MENU.")
+    org = r.json()
+    org_id = org.get("id") or (org.get("institution") or {}).get("id")
+    need = ["certificate", "constitution"] if v["kind"] == "legal" else ["constitution"]
+    s["state"], s["data"] = "org_docs", {"org": org_id, "need": need}
+    out.say(f"✅ *{v['name']}* is registered and waiting for staff approval.")
+    _prompt_json_doc(out, s["data"], "Send a photo or PDF of the *{label}*.")
+
+
+async def _on_org_docs(out, s, msg, phone, digits):
+    async def done(out, s):
+        s.update(state="menu", data={})
+        out.say("Thank you. Staff will review the documents and approve the registration. The signatories will be told, and payments "
+                "will need their approval in the Zera app. Reply MENU for the menu.")
+    await _json_doc_turn(out, s, msg, digits, "/v1/institutions/{id}/documents", done)
+
+
+FORM_DONE = {"contact": _done_profile, "address": _done_profile, "kin": _done_profile,
+             "child": _done_child, "org": _done_org}
+
+
+# ---- applicant: staff asked for more information
+
+def _app_device_key(app_id: str) -> str:
+    return hmac.new(cfg().secret.encode(), f"wa-app:{app_id}".encode(), "sha256").hexdigest()
+
+
+async def _as_applicant(app, digits: str, method: str, path: str, **kw) -> httpx.Response:
+    dev = _app_device_key(app["id"])
+    st = store()
+    token = st.create_session(app["client_id"], sha256(dev))
+    try:
+        async with _gw() as http:
+            return await http.request(method, path, headers={"Authorization": f"Bearer {token}", "X-Device-Key": dev,
+                                                             "X-Forwarded-For": _ip_for(digits)}, **kw)
+    finally:
+        st.delete_session(token)
+
+
+async def _on_info_docs(out, s, msg, phone, digits):
+    app = _latest_application(phone)
+    need = s["data"].get("need", [])
+    if not app or app["status"] != "info_requested" or not need:
+        return await _home(out, s, phone, digits)
+    if not msg.get("media_url"):
+        return out.say("Please send the photo here in the chat. " + DOC_PROMPT.get(need[0], ""))
+    got = await _fetch_media(msg["media_url"])
+    if not got:
+        return out.say("We could not read that file. Send a JPEG or PNG photo (or PDF) under 5 MB.")
+    data, ctype = got
+    r = await _as_applicant(app, digits, "POST", f"/v1/register/{app['id']}/documents", files={need[0]: (f"{need[0]}.bin", data, ctype)})
+    if r.status_code != 200:
+        return out.say(_err(r)[1] + " Please try again.")
+    need.pop(0)
+    if need:
+        out.say("Got it ✅")
+        return out.say(DOC_PROMPT.get(need[0], "Send the next document."))
+    body = {"acceptTerms": scheme.get()["terms"]["version"], "acceptPrivacy": True, "acceptRules": True}
+    r = await _as_applicant(app, digits, "POST", f"/v1/register/{app['id']}/submit", json=body)
+    if r.status_code != 200:
+        return out.say(_err(r)[1])
+    s.update(state="submitted", data={})
+    out.say("Thank you ✅ We have received the extra information and sent your application back for review.")
 
 
 # ---------------------------------------------------------------- payment results (background job)
@@ -1145,6 +1731,28 @@ async def _watch_job():
 JOBS = [Job("whatsapp_payment_watch", 10, _watch_job)]
 
 
+# ---------------------------------------------------------------- PDFs by link (LipaChat fetches media from a public URL)
+
+def _publish_file(base: str, content: bytes, filename: str) -> str:
+    token = secrets.token_urlsafe(32)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename)[:80] or "file.pdf"
+    _exec("DELETE FROM whatsapp_files WHERE expires_at < ?", (now(),))
+    _exec("INSERT INTO whatsapp_files (token_hash, name, content, expires_at) VALUES (?,?,?,?)",
+          (sha256(token), safe, content, now() + 600))
+    return f"{base.rstrip('/')}/v1/whatsapp/files/{token}/{safe}"
+
+
+@router.get("/v1/whatsapp/files/{token}/{name}")
+async def get_file(token: str, name: str):
+    from fastapi.responses import Response
+    row = _row("SELECT * FROM whatsapp_files WHERE token_hash=? AND expires_at>=?", (sha256(token), now()))
+    if not row:
+        raise ApiError(404, "not_found", "Not found.")
+    return Response(bytes(row["content"]), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{row["name"]}"', "X-Content-Type-Options": "nosniff",
+                             "Cache-Control": "no-store"})
+
+
 # ---------------------------------------------------------------- webhooks
 
 async def _process(messages: list[dict]):
@@ -1167,6 +1775,11 @@ async def inbound(token: str, request: Request, background: BackgroundTasks):
     except ValueError:
         return JSONResponse({"ok": True})
     msgs = parse_inbound(payload)
+    base = _env("WA_PUBLIC_URL").rstrip("/") or (
+        f"{request.headers.get('x-forwarded-proto', 'https')}://{request.headers.get('host', '')}"
+        if request.headers.get("host") else "")
+    for m in msgs:
+        m["base"] = base
     background.add_task(_process, msgs)
     return {"ok": True, "received": len(msgs)}
 
