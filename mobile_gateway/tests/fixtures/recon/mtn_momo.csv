@@ -1,0 +1,6 @@
+Financial Transaction Id,External Transaction Id,Date,Status,Type,From,To,Amount,Currency,Note
+MTN1001,,{D} 09:15:00,SUCCESSFUL,Payment,256772441203,ZCS Merchant,50000,UGX,Joining fee
+MTN1002,,{D} 10:20:00,SUCCESSFUL,Payment,0772555123,ZCS Merchant,"20,000",UGX,Pay ZCS-AB12CD
+MTN1003,,{D} 11:00:00,FAILED,Payment,0772555999,ZCS Merchant,30000,UGX,
+MTN1004,,{D} 12:00:00,PENDING,Payment,0772555999,ZCS Merchant,30000,UGX,
+MTN1005,,{D} 13:00:00,SUCCESSFUL,Refund,ZCS Merchant,0772000111,-5000,UGX,refund to 0772 000 111

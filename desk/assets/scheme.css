@@ -1,0 +1,24 @@
+/* Scheme pages: announcements, member enquiries, audit trail. */
+.mt-12 { margin-top: 12px; }
+.ann-preview, .ann-attach { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+.ann-preview h3, .ann-attach h3 { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.ann-article { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; max-width: 720px; line-height: 1.55; }
+.ann-article h4 { font-size: 16px; margin: 10px 0 6px; }
+.ann-article ul { margin: 6px 0; padding-left: 20px; }
+.ann-article blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--amber); color: var(--muted); }
+.row-title { font-weight: 650; }
+.row-sub { display: block; font-size: 12px; color: var(--muted); }
+.sup-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; margin-bottom: 12px; }
+.sup-controls { margin-bottom: 10px; }
+.sup-messages { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sup-msg { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; max-width: 760px; white-space: pre-wrap; }
+.sup-msg.member { background: #fff; }
+.sup-msg.staff { background: var(--teal-soft); margin-left: 40px; }
+.sup-msg.internal { background: var(--amber-soft); border-style: dashed; margin-left: 40px; }
+.sup-msg-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; white-space: normal; }
+.sup-msg-atts { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; white-space: normal; }
+#sup-table tbody tr, #core-table tbody tr.aud-row { cursor: pointer; }
+#sup-table tbody tr.selected { background: var(--teal-soft); }
+.aud-json { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #FAF8F2; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 0; max-height: 360px; overflow: auto; }
+.aud-detail { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; max-width: 420px; word-break: break-word; }
+.tab .count { margin-left: 6px; font-size: 11px; color: var(--muted); }

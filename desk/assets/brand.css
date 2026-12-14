@@ -1,0 +1,10 @@
+/* Brand-aware overrides for rules that hard-coded the Phaneroo palette (colours come from brand.js). */
+.sidebar { color: var(--brand-sidebar-text, #D7E6C2); }
+.lb-title { color: var(--navy); }
+.lb-btn { background: var(--teal); border-color: var(--teal); }
+.lb-btn:hover { background: var(--teal-deep); }
+.lb-card input:focus-visible { outline-color: var(--teal); }
+.sidebar .nav-link.active, .sidebar .nav-link[aria-current="page"] { box-shadow: inset 3px 0 0 var(--amber); }
+.sidebar-brand .brand-mark { background-position: center; background-repeat: no-repeat; }
+.lb-subtitle { text-align: center; font-size: 15px; font-weight: 650; margin: 4px 0 6px; color: var(--navy); }
+.lb-tfa-links { justify-content: center; margin-top: 10px; flex-wrap: wrap; }
