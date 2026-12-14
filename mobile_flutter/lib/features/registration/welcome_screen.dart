@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../brand/brand.dart';
 import '../../screens/login_screen.dart';
 import '../../theme.dart';
+import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
 import 'applicant_sign_in.dart';
 import 'draft_store.dart';
@@ -37,9 +38,45 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     _refreshDraft();
   }
 
+  /// Members (activation code from the office) and applicants (number + PIN) sign in differently.
+  Future<void> _chooseSignIn() async {
+    final b = Brand.current;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PageHeader('Sign in'),
+              const SizedBox(height: 10),
+              NavTile(
+                key: const Key('welcome-activate'),
+                icon: Icons.verified_user_rounded,
+                title: 'I am a member',
+                subtitle: 'Set up this phone with the activation code from ${b.branchWord}',
+                onTap: () => Navigator.pop(ctx, 'member'),
+              ),
+              NavTile(
+                key: const Key('welcome-applicant-sign-in'),
+                icon: Icons.hourglass_top_rounded,
+                title: 'I already applied',
+                subtitle: 'Check my application with my mobile number and PIN',
+                onTap: () => Navigator.pop(ctx, 'applicant'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _open(choice == 'member' ? const ActivationScreen(standalone: true) : const ApplicantSignInScreen());
+  }
+
   @override
   Widget build(BuildContext context) {
-    final b = Brand.current;
     final link = TextStyle(color: PivoColors.onDarkLink, fontWeight: FontWeight.w700);
     return Scaffold(
       backgroundColor: PivoColors.darkSurface,
@@ -55,23 +92,53 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   const BrandHero(logoSize: 104),
                   const SizedBox(height: 36),
                   if (_draft != null) ...[
-                    FilledButton.icon(
-                      key: const Key('welcome-resume'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: PivoColors.highlight,
-                        foregroundColor: Colors.black87,
+                    Material(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        key: const Key('welcome-resume'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _open(RegistrationFlow(store: _store, initialDraft: _draft)),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(color: PivoColors.highlight, shape: BoxShape.circle),
+                                child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Continue my application',
+                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                                    ),
+                                    Text(
+                                      'Pick up where you left off',
+                                      style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded, color: Colors.white70),
+                            ],
+                          ),
+                        ),
                       ),
-                      onPressed: () => _open(RegistrationFlow(store: _store, initialDraft: _draft)),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Continue my application'),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                   ],
                   FilledButton(
                     key: const Key('welcome-register'),
                     style: FilledButton.styleFrom(
                       backgroundColor: PivoColors.secondary,
                       foregroundColor: PivoColors.darkSurface,
+                      minimumSize: const Size.fromHeight(52),
                     ),
                     onPressed: () async {
                       if (_draft != null) await _store.clear();
@@ -81,25 +148,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton(
-                    key: const Key('welcome-activate'),
+                    key: const Key('welcome-sign-in'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
                       side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
-                      minimumSize: const Size.fromHeight(48),
+                      minimumSize: const Size.fromHeight(52),
                     ),
-                    onPressed: () => _open(const ActivationScreen(standalone: true)),
-                    child: const Text('I am a member — set up this device'),
+                    onPressed: _chooseSignIn,
+                    child: const Text('Sign in'),
                   ),
-                  const SizedBox(height: 6),
-                  TextButton(
-                    key: const Key('welcome-applicant-sign-in'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () => _open(const ApplicantSignInScreen()),
-                    child: const Text('I already applied — sign in', style: TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 18),
                   Text(
-                    'Already a member? You need an activation code from ${b.branchWord}.',
+                    'Staff will never ask for your PIN.',
                     textAlign: TextAlign.center,
                     style: link.copyWith(fontWeight: FontWeight.w500, fontSize: 12),
                   ),

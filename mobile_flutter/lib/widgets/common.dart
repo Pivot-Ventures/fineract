@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../brand/brand.dart';
 import '../theme.dart';
 
 void showToast(BuildContext context, String msg, {bool error = false, bool warn = false}) {
@@ -30,17 +31,17 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
       child: Row(
         children: [
           Expanded(
             child: Text(
               text.toUpperCase(),
               style: const TextStyle(
-                fontSize: 10,
+                fontSize: 10.5,
                 fontWeight: FontWeight.w700,
                 color: PivoColors.muted,
-                letterSpacing: 0.7,
+                letterSpacing: 1.1,
               ),
             ),
           ),
@@ -64,16 +65,14 @@ class PageHeader extends StatelessWidget {
         children: [
           Text(
             title,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: PivoColors.accent900,
-              letterSpacing: -0.4,
-            ),
+            // Brands with a display serif (Zera) set page titles in it, like their website.
+            style: Brand.current.fonts.display == null
+                ? TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: PivoColors.accent900, letterSpacing: -0.4)
+                : TextStyle(fontSize: 30, fontFamily: Brand.current.fonts.display, color: PivoColors.ink, height: 1.1),
           ),
           if (subtitle != null) ...[
             const SizedBox(height: 6),
-            Text(subtitle!, style: const TextStyle(fontSize: 12, color: PivoColors.muted, height: 1.35)),
+            Text(subtitle!, style: const TextStyle(fontSize: 13, color: PivoColors.muted, height: 1.4)),
           ],
         ],
       ),

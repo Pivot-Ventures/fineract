@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../brand/brand.dart';
+import '../widgets/ui.dart';
 import '../features/content/content_screens.dart';
 import '../features/dashboard/dashboard_screens.dart';
 import '../features/dashboard/member_dashboard.dart';
@@ -189,7 +190,12 @@ class _ShellScreenState extends State<ShellScreen> {
       case 'home':
       default:
         return _zera
-            ? MemberDashboard(shortcuts: entriesIn(FeatureSection.dashboard))
+            ? MemberDashboard(
+                shortcuts: [
+                  ...entriesIn(FeatureSection.dashboard),
+                  ...allFeatureEntries.where((e) => e.id == 'statements'),
+                ],
+              )
             : HomeScreen(onNavigate: _navigate);
     }
   }
@@ -250,7 +256,8 @@ class _ShellScreenState extends State<ShellScreen> {
                   onPressed: () => _navigate(_tabs[_tab.clamp(0, _tabs.length - 1)]),
                 )
               : null,
-          title: Text(_title),
+          // Main tabs show the brand (their pages carry their own big heading); sub-pages show a title.
+          title: _isRootTab && Brand.current.fonts.display != null ? const _AppBarBrand() : Text(_title),
           actions: [
             if (_route == 'home' || _route == 'statement')
               IconButton(
@@ -501,6 +508,31 @@ class _DepositFab extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Emblem + short name in the app bar of the main tabs.
+class _AppBarBrand extends StatelessWidget {
+  const _AppBarBrand();
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.current;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const BrandLogo(size: 26),
+        const SizedBox(width: 8),
+        Text(
+          b.shortName,
+          style: TextStyle(
+            fontFamily: b.fonts.display,
+            fontSize: 24,
+            color: PivoColors.ink,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
     );
   }
 }
