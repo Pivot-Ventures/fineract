@@ -64,70 +64,104 @@ class MemberDashboard extends StatelessWidget {
         final hour = DateTime.now().hour;
         final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
         final display = Brand.current.fonts.display;
+        final left = <Widget>[
+          Text(
+            greet,
+            style: const TextStyle(color: PivoColors.muted, fontSize: 13.5, fontWeight: FontWeight.w500),
+          ),
+          Text(
+            first.isEmpty ? 'Welcome' : first,
+            style: display == null
+                ? TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: PivoColors.ink)
+                : TextStyle(fontSize: 34, fontFamily: display, color: PivoColors.ink, height: 1.1),
+          ),
+          const SizedBox(height: 12),
+          _Header(
+            name: s?.clientName ?? state.firstName ?? 'Member',
+            memberNo: s?.memberNo ?? state.memberNo ?? '—',
+            status: state.memberStatus ?? 'active',
+            savings: savingsTotal,
+            shareCapital: d.shares?.value,
+            shares: d.shares?.shares,
+          ),
+          const SizedBox(height: 14),
+          if (d.obligations != null) _ObligationsCard(o: d.obligations!, onChanged: reload),
+          for (final r in d.obligations?.reminders ?? const <Reminder>[])
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: SoftBanner(
+                icon: Icons.alarm_rounded,
+                label: r.message,
+                color: PivoColors.ochre,
+                soft: PivoColors.ochreSoft,
+              ),
+            ),
+          if (d.savings != null && d.savings!.minimumApplies) ...[
+            const SizedBox(height: 12),
+            _MonthCard(savings: d.savings!),
+          ],
+        ];
+        final right = <Widget>[
+          const SectionTitle('Quick actions'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final e in shortcuts.take(4))
+                Expanded(
+                  child: _Shortcut(icon: e.icon, label: e.title, onTap: () => e.open(context)),
+                ),
+              for (var i = shortcuts.length; i < 4; i++) const Expanded(child: SizedBox()),
+            ],
+          ),
+          if (d.announcements.isNotEmpty) ...[
+            SectionTitle(
+              'From the Scheme',
+              trailing: TextButton(
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnnouncementsScreen())),
+                child: const Text('See all'),
+              ),
+            ),
+            for (final a in d.announcements.take(2)) AnnouncementTile(a),
+          ],
+        ];
         return RefreshIndicator(
           color: PivoColors.accent,
           onRefresh: reload,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-            children: [
-              Text(
-                greet,
-                style: const TextStyle(color: PivoColors.muted, fontSize: 13.5, fontWeight: FontWeight.w500),
-              ),
-              Text(
-                first.isEmpty ? 'Welcome' : first,
-                style: display == null
-                    ? TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: PivoColors.ink)
-                    : TextStyle(fontSize: 34, fontFamily: display, color: PivoColors.ink, height: 1.1),
-              ),
-              const SizedBox(height: 12),
-              _Header(
-                name: s?.clientName ?? state.firstName ?? 'Member',
-                memberNo: s?.memberNo ?? state.memberNo ?? '—',
-                status: state.memberStatus ?? 'active',
-                savings: savingsTotal,
-                shareCapital: d.shares?.value,
-                shares: d.shares?.shares,
-              ),
-              const SizedBox(height: 14),
-              if (d.obligations != null) _ObligationsCard(o: d.obligations!, onChanged: reload),
-              for (final r in d.obligations?.reminders ?? const <Reminder>[])
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: SoftBanner(
-                    icon: Icons.alarm_rounded,
-                    label: r.message,
-                    color: PivoColors.ochre,
-                    soft: PivoColors.ochreSoft,
-                  ),
-                ),
-              if (d.savings != null && d.savings!.minimumApplies) ...[
-                const SizedBox(height: 12),
-                _MonthCard(savings: d.savings!),
-              ],
-              const SectionTitle('Quick actions'),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final e in shortcuts.take(4))
-                    Expanded(
-                      child: _Shortcut(icon: e.icon, label: e.title, onTap: () => e.open(context)),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Web portal: balances and dues on the left, shortcuts and news on the right.
+              if (box.maxWidth >= 900) {
+                return SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(36, 28, 36, 40),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1180),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 7,
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left),
+                          ),
+                          const SizedBox(width: 28),
+                          Expanded(
+                            flex: 5,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 40),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  for (var i = shortcuts.length; i < 4; i++) const Expanded(child: SizedBox()),
-                ],
-              ),
-              if (d.announcements.isNotEmpty) ...[
-                SectionTitle(
-                  'From the Scheme',
-                  trailing: TextButton(
-                    onPressed: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnnouncementsScreen())),
-                    child: const Text('See all'),
                   ),
-                ),
-                for (final a in d.announcements.take(2)) AnnouncementTile(a),
-              ],
-            ],
+                );
+              }
+              return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [...left, ...right]);
+            },
           ),
         );
       },
