@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../api/gateway_api.dart';
 import '../auth/biometric.dart';
 import '../features/registration/registration_api.dart';
@@ -37,13 +39,9 @@ const applicantStatuses = {'applied', 'otp_verified', 'submitted', 'verified', '
 /// App state. The session token lives in memory only: closing the app, going idle or leaving it in
 /// the background locks it, and the member enters their PIN again — like any banking app.
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
-  AppState({
-    FlutterSecureStorage? storage,
-    GatewayApi? api,
-    BiometricAuthenticator? biometrics,
-    this.demo = false,
-  })  : _storage = storage ?? const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)),
-        api = api ?? GatewayApi() {
+  AppState({FlutterSecureStorage? storage, GatewayApi? api, BiometricAuthenticator? biometrics, this.demo = false})
+    : _storage = storage ?? const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)),
+      api = api ?? GatewayApi() {
     vault = BiometricVault(_storage, biometrics ?? LocalAuthBiometrics());
   }
 
@@ -241,6 +239,32 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       }
       rethrow;
     }
+  }
+
+  /// Sign in someone who already applied, on the phone they applied from, with the phone number and
+  /// PIN they chose at registration (POST /v1/register/login with `phone`). Used when the app has
+  /// no saved application (reinstalled, or data cleared). Approved members land in the member app.
+  Future<void> signInApplicant({required String phone, required String pin}) async {
+    final res = await api.registerLogin(phone: phone, pin: pin, deviceKey: api.deviceKey!);
+    final token = '${res['token']}';
+    api.token = token;
+    var status = '${res['status'] ?? 'submitted'}';
+    final membership = res['membershipNumber']?.toString();
+    // The phone sign-in does not return the application id; ask for it with the new session.
+    try {
+      final me = await api.registerMe();
+      if (me.applicationId != null) {
+        applicationId = me.applicationId;
+        await _storage.write(key: _kApplicationId, value: me.applicationId!);
+      }
+    } catch (_) {}
+    if (status == 'active' && membership != null && membership.isNotEmpty) {
+      memberNo = membership;
+      await _storage.write(key: _kMemberNo, value: membership);
+    } else if (status == 'active') {
+      status = 'verified';
+    }
+    await _signedIn(token, status);
   }
 
   /// Biometric sign-in: the prompt releases the stored secret, then a normal PIN sign-in.

@@ -822,7 +822,7 @@ class _ReviewStep extends StatelessWidget {
       section('Personal', RegStep.personal, [
         InfoRow('Name', p.fullName),
         InfoRow('Date of birth', fmtDate(p.dateOfBirth)),
-        InfoRow('Gender', p.gender),
+        InfoRow('Gender', p.gender.isEmpty ? '' : p.gender[0].toUpperCase() + p.gender.substring(1)),
         InfoRow('Nationality', countryName(p.nationality)),
         InfoRow('ID', '${IdTypes.label(p.idType)} · ${p.idNumber.toUpperCase()}'),
         if (p.idExpiry != null) InfoRow('Expires', fmtDate(p.idExpiry)),

@@ -20,6 +20,8 @@ Future<AppState> activateMember(WidgetTester t) async {
   final (state, _) = await makeState();
   await t.pumpWidget(MemberApp(state: state));
   await settle(t);
+  await t.tap(find.byKey(const Key('welcome-sign-in')));
+  await t.pumpAndSettle();
   await t.tap(find.byKey(const Key('welcome-activate')));
   await settle(t);
   await t.enterText(find.widgetWithText(TextFormField, 'Member number'), '000000001');

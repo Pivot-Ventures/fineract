@@ -17,6 +17,10 @@ class BrandColors {
     required this.accent50,
     required this.highlight,
     required this.onDarkLink,
+    this.secondary,
+    this.background = const Color(0xFFF4F5F7),
+    this.ink = const Color(0xFF1A1C22),
+    this.darkSurface,
   });
 
   /// Primary brand colour (buttons, links, selected tabs).
@@ -33,6 +37,32 @@ class BrandColors {
 
   /// Link colour on the dark sign-in background.
   final Color onDarkLink;
+
+  /// Second brand colour for accents on dark backgrounds (Zera: sprout green).
+  final Color? secondary;
+
+  /// Page background behind cards.
+  final Color background;
+
+  /// Body text colour.
+  final Color ink;
+
+  /// Background of the sign-in / welcome screens; defaults to [accent900].
+  final Color? darkSurface;
+}
+
+/// Brand typography. Null families mean the platform font (Roboto on Android, SF on iOS).
+class BrandFonts {
+  const BrandFonts({this.body, this.display, this.displayItalic = false});
+
+  /// Text everywhere (bundled in pubspec so it works offline and on web without a CDN).
+  final String? body;
+
+  /// Large headlines on welcome / sign-in screens.
+  final String? display;
+
+  /// Whether the display face has an italic used for emphasis ("Save. *Invest.* Build.").
+  final bool displayItalic;
 }
 
 /// Everything that differs between white-label builds: names, wording, colours, logo.
@@ -47,9 +77,11 @@ class Brand {
     required this.branchWord,
     required this.communityName,
     required this.tagline,
+    this.taglineEmphasis,
     required this.logoAsset,
     required this.colors,
     required this.supportHint,
+    this.fonts = const BrandFonts(),
     this.showBills = true,
     this.showLoans = true,
     this.showTransfers = true,
@@ -75,9 +107,13 @@ class Brand {
   /// The faith community whose membership details are captured at registration.
   final String communityName;
   final String tagline;
+
+  /// Part of [tagline] set in the accent italic on dark screens, e.g. "Invest." in "Save. Invest. Build.".
+  final String? taglineEmphasis;
   final String logoAsset;
   final BrandColors colors;
   final String supportHint;
+  final BrandFonts fonts;
 
   /// Legacy banking tabs. Zera Phase 1–2 has no bill payments or loans (loans are Phase 3).
   final bool showBills;
@@ -92,22 +128,29 @@ class Brand {
     orgName: 'the Scheme',
     branchWord: 'the Scheme office',
     communityName: 'Phaneroo',
-    tagline: 'Save, own shares and grow together.',
+    tagline: 'Save. Invest. Build.',
+    taglineEmphasis: 'Invest.',
     logoAsset: 'assets/brand/zera_logo.svg',
     supportHint: 'Questions? Use Help & support in the app.',
     showBills: false,
     showLoans: false,
     showTransfers: false,
-    // Placeholder palette (deep green + gold) until the Scheme's brand guide is approved.
+    // From zeracovenantscheme.org (CSS tokens --forest, --deep, --sprout, --clay, --ink, --paper)
+    // and the shield emblem (forest green, sprout green, flame orange).
     colors: BrandColors(
-      accent: Color(0xFF0F5B4F),
-      accent600: Color(0xFF0B4A40),
-      accent900: Color(0xFF062A25),
-      accent100: Color(0xFFDDEFEA),
-      accent50: Color(0xFFF0F7F5),
-      highlight: Color(0xFFE3B04B),
-      onDarkLink: Color(0xFF9FD8CB),
+      accent: Color(0xFF017949),
+      accent600: Color(0xFF01653D),
+      accent900: Color(0xFF05301F),
+      accent100: Color(0xFFD7ECE2),
+      accent50: Color(0xFFEDF6F1),
+      highlight: Color(0xFFF7941D),
+      onDarkLink: Color(0xFFA5C540),
+      secondary: Color(0xFFA5C540),
+      background: Color(0xFFF9F7F3),
+      ink: Color(0xFF0C2A1C),
+      darkSurface: Color(0xFF05301F),
     ),
+    fonts: BrandFonts(body: 'InstrumentSans', display: 'InstrumentSerif', displayItalic: true),
   );
 
   static const pivot = Brand(

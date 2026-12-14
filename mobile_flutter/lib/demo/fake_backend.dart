@@ -13,7 +13,34 @@ import 'package:http/testing.dart';
 /// Card payments progress one step per status check: pending → succeeded → posted. A receipt
 /// email starting with "decline" fails; an amount ending in 13 ends in post_failed.
 class FakeBackend {
-  FakeBackend({this.latency = Duration.zero, List<String>? paymentScript}) : _script = paymentScript;
+  FakeBackend({this.latency = Duration.zero, List<String>? paymentScript, this.onChange}) : _script = paymentScript;
+
+  /// Called after every request that may change data (demo builds save [snapshot] to disk, so a
+  /// registration survives closing the app).
+  final void Function()? onChange;
+
+  /// Registrations, members and sessions as JSON (for the demo build's on-device save).
+  Map<String, dynamic> snapshot() => {
+        'v': 1,
+        'seq': _seq,
+        'applications': applications,
+        'members': members,
+        'sessions': sessions,
+      };
+
+  /// Load a [snapshot] saved earlier. Anything unreadable is ignored (fresh demo data).
+  void restore(Map<String, dynamic> j) {
+    if (j['v'] != 1) return;
+    _seq = (j['seq'] as num?)?.toInt() ?? _seq;
+    for (final (key, target) in [('applications', applications), ('members', members), ('sessions', sessions)]) {
+      final m = j[key];
+      if (m is Map) {
+        for (final e in m.entries) {
+          if (e.value is Map) target['${e.key}'] = Map<String, dynamic>.from(e.value as Map);
+        }
+      }
+    }
+  }
 
   final Duration latency;
 
@@ -211,6 +238,12 @@ class FakeBackend {
       .toList();
 
   Future<http.Response> handle(http.Request r) async {
+    final res = await _handle(r);
+    if (r.method != 'GET') onChange?.call();
+    return res;
+  }
+
+  Future<http.Response> _handle(http.Request r) async {
     if (latency > Duration.zero) await Future<void>.delayed(latency);
     final uri = r.url;
     // Strip any base path (e.g. /mobile/api) before /v1.
@@ -440,7 +473,9 @@ class FakeBackend {
       final b = _body(r);
       var id = b['applicationId'] as String?;
       if (id == null && b['phone'] != null) {
-        final phone = '${b['phone']}'.replaceAll(RegExp(r'\D'), '');
+        // Like the gateway's normalize_phone: a local 0… number is Ugandan (+256).
+        var phone = '${b['phone']}'.replaceAll(RegExp(r'\D'), '');
+        if (phone.startsWith('0')) phone = '256${phone.substring(1)}';
         for (final e in applications.entries) {
           if (e.value['phone'] == phone && e.value['pin'] != null) id = e.key;
         }

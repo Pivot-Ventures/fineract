@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
 import '../api/gateway_api.dart';
 import '../brand/brand.dart';
 import '../state/app_state.dart';
@@ -52,8 +53,10 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Sign in with biometrics?'),
-        content: const Text('Use your fingerprint or face to sign in on this phone. You will still need your PIN '
-            'to approve payments.'),
+        content: const Text(
+          'Use your fingerprint or face to sign in on this phone. You will still need your PIN '
+          'to approve payments.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
@@ -111,8 +114,10 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Use a different account?'),
-        content: Text('This removes the saved membership from this device. '
-            'You will need an activation code from ${Brand.current.branchWord} to sign in again.'),
+        content: Text(
+          'This removes the saved membership from this device. '
+          'You will need an activation code from ${Brand.current.branchWord} to sign in again.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
@@ -127,7 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final state = context.watch<AppState>();
     final name = (state.firstName ?? '').isEmpty ? 'back' : state.firstName!;
     return Scaffold(
-      backgroundColor: PivoColors.accent900,
+      backgroundColor: PivoColors.darkSurface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -136,22 +141,24 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 const _Brand(),
                 const SizedBox(height: 28),
-                Text('Welcome $name',
-                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
+                Text('Welcome $name', style: darkHeadline(24)),
                 const SizedBox(height: 6),
                 Text(
-                    state.memberNo != null
-                        ? 'Member ${state.memberNo} · Enter your PIN'
-                        : 'Application ${state.applicationId ?? ''} · Enter your PIN',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7))),
+                  state.memberNo != null
+                      ? 'Member ${state.memberNo} · Enter your PIN'
+                      : 'Application ${state.applicationId ?? ''} · Enter your PIN',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+                ),
                 if (state.suspended) ...[
                   const SizedBox(height: 14),
                   const SuspendedNotice(),
                 ] else if (state.lockReason != null && _error == null) ...[
                   const SizedBox(height: 10),
-                  Text(state.lockReason!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
+                  Text(
+                    state.lockReason!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+                  ),
                 ],
                 const SizedBox(height: 24),
                 PinPad(onComplete: _unlock, dark: true, busy: _busy, error: _error),
@@ -250,10 +257,10 @@ class _ActivationScreenState extends State<ActivationScreen> {
     final nav = Navigator.of(context);
     try {
       await context.read<AppState>().activate(
-            memberNo: _member.text.trim(),
-            code: _code.text.replaceAll(RegExp(r'\D'), ''),
-            pin: pin,
-          );
+        memberNo: _member.text.trim(),
+        code: _code.text.replaceAll(RegExp(r'\D'), ''),
+        pin: pin,
+      );
       if (widget.standalone) nav.popUntil((r) => r.isFirst);
     } on ApiException catch (e) {
       HapticFeedback.heavyImpact();
@@ -271,7 +278,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: PivoColors.accent900,
+      backgroundColor: PivoColors.darkSurface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -300,13 +307,9 @@ class _ActivationScreenState extends State<ActivationScreen> {
           ),
         const _Brand(),
         const SizedBox(height: 10),
-        const Text('Set up this device',
-            style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+        Text('Set up this device', style: darkHeadline(26)),
         const SizedBox(height: 6),
-        Text(
-          Brand.current.tagline,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.7), height: 1.4),
-        ),
+        Text(Brand.current.tagline, style: TextStyle(color: Colors.white.withValues(alpha: 0.7), height: 1.4)),
         const SizedBox(height: 24),
         Card(
           child: Padding(
@@ -332,7 +335,10 @@ class _ActivationScreenState extends State<ActivationScreen> {
                       hintText: '8 digits from your branch',
                     ),
                     keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d ]')), LengthLimitingTextInputFormatter(9)],
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d ]')),
+                      LengthLimitingTextInputFormatter(9),
+                    ],
                     validator: (v) =>
                         (v ?? '').replaceAll(RegExp(r'\D'), '').length != 8 ? 'Enter the 8-digit code' : null,
                   ),
@@ -375,8 +381,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
             icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
           ),
         ),
-        Text(confirming ? 'Confirm your PIN' : 'Create a 4-digit PIN',
-            style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+        Text(confirming ? 'Confirm your PIN' : 'Create a 4-digit PIN', style: darkHeadline(22)),
         const SizedBox(height: 6),
         Text(
           confirming ? 'Enter the same PIN again.' : 'You will use it to sign in and to approve every payment.',
@@ -393,15 +398,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
 class _Brand extends StatelessWidget {
   const _Brand();
   @override
-  Widget build(BuildContext context) {
-    return Column(children: [
-      const BrandLogo(size: 56),
-      const SizedBox(height: 10),
-      Text(Brand.current.wordmark,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: PivoColors.onDarkLink, fontWeight: FontWeight.w800, letterSpacing: 2, fontSize: 13)),
-    ]);
-  }
+  Widget build(BuildContext context) => const BrandHero(logoSize: 72, showTagline: false);
 }
 
 /// Shown on the PIN screen when the gateway answered 423 `suspended`.
@@ -417,22 +414,30 @@ class SuspendedNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: PivoColors.highlight.withValues(alpha: 0.6)),
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.pause_circle_filled_rounded, color: PivoColors.highlight),
-        const SizedBox(width: 10),
-        const Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Membership suspended',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
-            SizedBox(height: 4),
-            Text(
-              'Your membership is suspended, so you cannot sign in or make payments. '
-              'Please contact the Scheme office.',
-              style: TextStyle(color: Colors.white70, height: 1.35),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.pause_circle_filled_rounded, color: PivoColors.highlight),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Membership suspended',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Your membership is suspended, so you cannot sign in or make payments. '
+                  'Please contact the Scheme office.',
+                  style: TextStyle(color: Colors.white70, height: 1.35),
+                ),
+              ],
             ),
-          ]),
-        ),
-      ]),
+          ),
+        ],
+      ),
     );
   }
 }

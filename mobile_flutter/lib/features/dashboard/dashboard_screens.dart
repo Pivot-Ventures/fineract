@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../brand/brand.dart';
 import '../../models/json.dart';
 import '../../models/models.dart';
 import '../../state/app_state.dart';
@@ -93,24 +94,36 @@ class SavingsScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              Panel(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Total savings', style: TextStyle(color: PivoColors.muted)),
-                  Text(fmtMoney(s.total, s.currency), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: PivoColors.accent900)),
-                  const SizedBox(height: 10),
+              if (embedded) const PageHeader('Savings', subtitle: 'Your balance and every deposit.'),
+              if (embedded) const SizedBox(height: 12),
+              BalanceCard(
+                label: 'Total savings',
+                amount: fmtMoney(s.total, s.currency),
+                footer: [
                   if (s.minimumApplies) ...[
-                    Text('This month: ${fmtMoney(s.paidThisMonth)} of ${fmtMoney(s.monthlyMinimum)} minimum'),
-                    const SizedBox(height: 6),
-                    LinearProgressIndicator(value: s.monthProgress, minHeight: 8, borderRadius: BorderRadius.circular(8)),
+                    Text('This month · ${fmtMoney(s.paidThisMonth)} of ${fmtMoney(s.monthlyMinimum)}',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5)),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: s.monthProgress.clamp(0, 1).toDouble(),
+                        minHeight: 8,
+                        backgroundColor: Colors.white.withValues(alpha: 0.15),
+                        valueColor: AlwaysStoppedAnimation(PivoColors.secondary),
+                      ),
+                    ),
                   ],
                   if (s.interestTotal > 0) ...[
-                    const SizedBox(height: 8),
-                    InfoRow('Interest earned', fmtMoney(s.interestTotal, s.currency)),
+                    const SizedBox(height: 10),
+                    Text('Interest earned · ${fmtMoney(s.interestTotal, s.currency)}',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5)),
                   ],
-                ]),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
                 onPressed: () => openSavingsDeposit(context, savingsId: s.primary?.id).then((_) => reload()),
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Deposit to savings'),
@@ -160,16 +173,17 @@ class _SavingsHistoryState extends State<SavingsHistory> {
         if (snap.hasError) return Text('${snap.error}', style: const TextStyle(color: PivoColors.muted));
         final txns = snap.data!.take(widget.limit).toList();
         if (txns.isEmpty) return const Text('No transactions yet.', style: TextStyle(color: PivoColors.muted));
-        return Card(
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: PivoColors.ink.withValues(alpha: 0.06)),
+          ),
           child: Column(children: [
-            for (final t in txns)
-              ListTile(
-                dense: true,
-                title: Text(t.typeLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(t.dateLabel),
-                trailing: Text(fmtAmt(t.isDeposit ? t.amount : -t.amount),
-                    style: TextStyle(fontWeight: FontWeight.w800, color: amountColor(t.isDeposit))),
-              ),
+            for (var i = 0; i < txns.length; i++) ...[
+              if (i > 0) Divider(height: 1, indent: 64, color: PivoColors.ink.withValues(alpha: 0.06)),
+              TxnRow(txns[i]),
+            ],
           ]),
         );
       },
@@ -253,5 +267,72 @@ class ObligationsScreen extends StatelessWidget {
       default:
         return payObligation(context, o.kind, obligation: o);
     }
+  }
+}
+
+
+/// Green balance card used at the top of money screens (savings, shares).
+class BalanceCard extends StatelessWidget {
+  const BalanceCard({super.key, required this.label, required this.amount, this.footer = const []});
+  final String label;
+  final String amount;
+  final List<Widget> footer;
+  @override
+  Widget build(BuildContext context) {
+    final display = Brand.current.fonts.display;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+            colors: [PivoColors.accent, PivoColors.darkSurface], begin: Alignment.topLeft, end: Alignment.bottomRight),
+      ),
+      child: Stack(children: [
+        Positioned(right: -26, bottom: -30, child: Opacity(opacity: 0.10, child: BrandLogo(size: 150))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12.5)),
+            Text(amount,
+                style: display == null
+                    ? const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 28)
+                    : TextStyle(color: Colors.white, fontFamily: display, fontSize: 38, height: 1.1)),
+            if (footer.isNotEmpty) ...[const SizedBox(height: 12), ...footer],
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// One money movement: in/out icon, type and date, signed amount.
+class TxnRow extends StatelessWidget {
+  const TxnRow(this.t, {super.key});
+  final Txn t;
+  @override
+  Widget build(BuildContext context) {
+    final credit = t.isDeposit;
+    final color = credit ? PivoColors.accent : PivoColors.withdraw;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+          child: Icon(credit ? Icons.south_west_rounded : Icons.north_east_rounded, size: 18, color: color),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t.typeLabel, style: TextStyle(fontWeight: FontWeight.w600, color: PivoColors.ink)),
+            const SizedBox(height: 2),
+            Text(t.dateLabel, style: const TextStyle(color: PivoColors.muted, fontSize: 12)),
+          ]),
+        ),
+        Text(fmtAmt(credit ? t.amount : -t.amount),
+            style: TextStyle(fontWeight: FontWeight.w700, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+      ]),
+    );
   }
 }
