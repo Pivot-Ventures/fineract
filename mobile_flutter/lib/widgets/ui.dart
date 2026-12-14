@@ -256,12 +256,12 @@ class InfoRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            flex: 4,
+            flex: 3,
             child: Text(label, style: const TextStyle(color: PivoColors.muted, fontSize: 13)),
           ),
           const SizedBox(width: 12),
           Expanded(
-            flex: 6,
+            flex: 7,
             child: Text(
               value,
               textAlign: TextAlign.right,
