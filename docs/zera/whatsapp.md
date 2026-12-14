@@ -26,3 +26,6 @@ Then, as staff, `GET /v1/admin/whatsapp/callbacks` and paste the Inbound and Sta
 
 ## Not built yet
 Groups, children, reminders-by-template, statements/receipt files, card/bank payments in chat, "more information requested" replies, a list menu (LipaChat list API unconfirmed), media download auth (unknown whether LipaChat media links need the API key; the key is sent only to LipaChat's own host).
+
+## Demo on a Mac
+`mobile_gateway/scripts/wa-demo.sh` starts the real gateway on a fake core banking (`tests/demo_whatsapp.py`), connected to LipaChat with the key and number you type in (kept in `~/.config/zera-wa-demo.env`). Registration codes arrive on WhatsApp itself in the demo. LipaChat has one inbound URL per number: pointing it at the demo pauses any other app (e.g. Sales Hunter) using that number until you point it back, so copy the existing URLs first.
