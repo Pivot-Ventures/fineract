@@ -41,6 +41,8 @@ class FakeFineract:
         self.currencies = ["USD"]
         self.gl, self.activities, self.paytypes, self.charges = {}, {}, {}, {}
         self.share_products, self.savings_products = {}, {}
+        # Fineract ships some codes with values already (e.g. Customer Identifier: Passport, Id, ...).
+        self.codes = {"Gender": [], "Customer Identifier": ["Passport", "Id"], "ClientRejectReason": []}
         self.jobs = {i + 1: {"jobId": i + 1, "displayName": n, "active": n.startswith("Send")} for i, n in enumerate(JOBS)}
         self.writes = []
 
@@ -64,7 +66,10 @@ class FakeFineract:
         if path == "/configurations":
             return {"globalConfiguration": []}
         if path == "/codes":
-            return []
+            return [{"id": i + 1, "name": n} for i, n in enumerate(self.codes)]
+        if path.startswith("/codes/") and path.endswith("/codevalues"):
+            name = list(self.codes)[int(path.split("/")[2]) - 1]
+            return [{"id": i + 1, "name": v} for i, v in enumerate(self.codes[name])]
         if path == "/glaccounts":
             return list(self.gl.values())
         if path == "/financialactivityaccounts":
@@ -164,6 +169,14 @@ class FakeFineract:
             self.savings_products[pid] = {"id": pid, "name": body["name"], "nominalAnnualInterestRate": body["nominalAnnualInterestRate"],
                                           "accountingRule": {"id": 3}}
             return {"resourceId": pid}
+        if path == "/codes":
+            self.codes[body["name"]] = []
+            return {"resourceId": len(self.codes)}
+        if path.startswith("/codes/") and path.endswith("/codevalues"):
+            name = list(self.codes)[int(path.split("/")[2]) - 1]
+            self.need(body["name"] not in self.codes[name], f"code value {name}: {body['name']} twice")
+            self.codes[name].append(body["name"])
+            return {"resourceId": self._id()}
         raise Refused(f"unexpected POST {path}")
 
     def put(self, path, body):

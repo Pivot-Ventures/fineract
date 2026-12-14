@@ -112,7 +112,8 @@ login_out="$(curl -sS "${curl_tls[@]}" -X POST -H "Fineract-Platform-TenantId: $
 if printf '%s' "$login_out" | json "d.get('shouldRenewPassword', False)" | grep -q True; then
   key="$(printf '%s' "$login_out" | json "d['base64EncodedAuthenticationKey']")"
   final="$(random_password)"
-  call "$key" PUT "/users/$user_id" "$(pw_body "$final")" > /dev/null
+  # Its own change-password command: Fineract 1.16 refuses PUT /users/{id} while a reset is pending.
+  call "$key" POST "/users/$user_id/pwd" "$(pw_body "$final")" > /dev/null
   echo "✓ first-login password renewal done"
 fi
 call "$(b64 "$gw_user:$final")" GET "/clients?limit=1" > /dev/null || { echo "The new user cannot read clients — check the role." >&2; exit 1; }
