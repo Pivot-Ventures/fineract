@@ -749,6 +749,7 @@
           var body = withDate({ actualDisbursementDate: v.date, transactionAmount: String(v.amount), paymentTypeId: Number(v.paymentTypeId), note: v.note || "" });
           if (v.receipt) body.receiptNumber = v.receipt;
           return post(loanPath("?command=disburse"), body).then(function (result) {
+            /* Disburse returns the loan as resourceId and the disbursement transaction as subResourceId. */
             notifyAlert({
               type: "loan_disburse", loanId: loan.id, transactionId: result && result.subResourceId,
               pending: Boolean(result && result.rollbackTransaction)
@@ -772,6 +773,8 @@
             ["Fees collected at disbursement", money(fees)], ["Date", v.date]]), confirmLabel: "Disburse " + money(v.amount) + " to savings" };
         },
         onSubmit: function (v) {
+          /* No alert here: Fineract does not return the disbursement transaction id for
+             disburseToSavings, and the alerts service only sends for a transaction it can read. */
           return post(loanPath("?command=disburseToSavings"), withDate({ actualDisbursementDate: v.date, transactionAmount: String(v.amount), note: v.note || "" }));
         }
       }).then(done("Loan disbursed to savings"));
@@ -844,6 +847,8 @@
             toOfficeId: loan.clientOfficeId, toClientId: loan.clientId, toAccountType: 1, toAccountId: loan.id,
             transferAmount: String(v.amount), transferDate: v.date, transferDescription: v.note || ("Repayment of loan #" + loan.accountNo + " from savings")
           })).then(function (result) {
+            /* /accounttransfers returns the transfer id, not the loan transaction id, so this
+               alerts as a transfer out of the member's savings account. */
             notifyAlert({
               type: "transfer", transferId: result && result.resourceId,
               pending: Boolean(result && result.rollbackTransaction)

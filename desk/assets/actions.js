@@ -564,7 +564,8 @@
     fields.push(
       { key: "firstname", label: "First name", required: true, value: existing ? existing.firstname || "" : "" },
       { key: "lastname", label: "Last name", required: true, value: existing ? existing.lastname || "" : "" },
-      { key: "email", label: "Email", type: "email", required: true, value: existing ? existing.email || "" : "", autocomplete: "off" },
+      { key: "email", label: "Email", type: "email", required: true, value: existing ? existing.email || "" : "", autocomplete: "off",
+        help: "Required: sign-in codes (two-factor authentication) are sent to this address." },
       { key: "officeId", label: "Office", type: "select", required: true, value: officeId, options: officeOpts(offices),
         onChange: async function (val, dlg) { dlg.setOptions("staffId", await staffOptionsFor(val, linked), linked && String(linked.officeId) === String(val) ? linked.id : ""); } },
       { key: "staffId", label: "Staff record", type: "select", placeholder: "— None —", value: linked ? String(linked.id) : "", options: staffOpts, full: true,
@@ -572,7 +573,10 @@
       { key: "roles", label: "Roles", type: "checkboxes", required: true, value: selected, options: roleOpts },
       { key: "password", label: existing ? "New password" : "Password", type: "password", required: !existing, autocomplete: "new-password",
         help: (existing ? "Leave blank to keep the current password. " : "") + policy.description + "." },
-      { key: "repeatPassword", label: "Repeat password", type: "password", required: !existing, autocomplete: "new-password" }
+      { key: "repeatPassword", label: "Repeat password", type: "password", required: !existing, autocomplete: "new-password" },
+      { key: "flags", label: "Service account", type: "checkboxes", options: [{ value: "never", label: "Password never expires" }],
+        value: existing && existing.passwordNeverExpires ? ["never"] : [], full: true,
+        help: "Only for system accounts used by other services (e.g. the member gateway). Never tick this for a person." }
     );
     return api.openDialog({
       title: existing ? "Edit user · " + existing.username : "Add user", submitLabel: existing ? "Save" : "Create user",
@@ -598,6 +602,7 @@
         if (v.staffId) body.staffId = Number(v.staffId);
         else if (linked) body.staffId = null;
         if (v.password) { body.password = v.password; body.repeatPassword = v.repeatPassword; }
+        body.passwordNeverExpires = (v.flags || []).indexOf("never") >= 0;
         if (existing) return api.put("/users/" + encodeURIComponent(existing.id), body);
         body.username = v.username.trim();
         body.sendPasswordToEmail = false;
@@ -609,6 +614,8 @@
   if (page === "users") {
     var usersBody = document.querySelector("#users-list tbody");
     var canEditUser = api.can("UPDATE_USER");
+    var canDeleteUser = api.can("DELETE_USER");
+    var me = (api.getSession() || {}).userId;
     var reloadUsers = async function () {
       var users = await api.get("/users");
       users = Array.isArray(users) ? users : [];
@@ -618,7 +625,8 @@
         return '<tr><td class="mono strong">' + esc(u.username) + "</td><td>" + esc(name || "—") + "</td><td>" + esc(u.officeName || "") + "</td><td>" +
           (staff ? esc(staff) : '<span class="text-muted">Not linked</span>') + "</td><td>" +
           esc((u.selectedRoles || []).map(function (r) { return r.name; }).join(", ") || "—") + '</td><td class="btn-group">' +
-          (canEditUser ? '<button type="button" class="btn btn-sm btn-ghost" data-edit-user="' + esc(u.id) + '">Edit</button>' : "") + "</td></tr>";
+          (canEditUser ? '<button type="button" class="btn btn-sm btn-ghost" data-edit-user="' + esc(u.id) + '">Edit</button>' : "") +
+          (canDeleteUser && String(u.id) !== String(me) ? '<button type="button" class="btn btn-sm btn-ghost" data-delete-user="' + esc(u.id) + '" data-username="' + esc(u.username) + '">Delete</button>' : "") + "</td></tr>";
       }).join("") || api.emptyRow(6, "No users");
     };
     passwordPolicy().then(function (p) {
@@ -626,6 +634,16 @@
       if (el) el.textContent = "Password policy: " + p.description + ". New users must change their password at first sign-in.";
     }).catch(fail);
     usersBody.addEventListener("click", function (e) {
+      var del = e.target.closest("[data-delete-user]");
+      if (del) {
+        var who = del.getAttribute("data-username");
+        api.confirmDialog({
+          title: "Delete user", message: "Delete the sign-in account “" + who + "”? They can no longer sign in. Their past actions stay in the audit trail.",
+          confirmLabel: "Delete user",
+          onConfirm: function () { return api.del("/users/" + encodeURIComponent(del.getAttribute("data-delete-user"))); }
+        }).then(function (ok) { if (ok) { api.toast("User " + who + " deleted", "success"); return reloadUsers(); } }).catch(fail);
+        return;
+      }
       var b = e.target.closest("[data-edit-user]");
       if (!b) return;
       api.get("/users/" + encodeURIComponent(b.getAttribute("data-edit-user"))).then(userDialog).then(function (res) {

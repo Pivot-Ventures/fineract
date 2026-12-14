@@ -475,7 +475,7 @@
     var paintTeller = async function () {
       if (!tellerId) throw new Error("Open a teller from the Tellers list.");
       teller = await api.get("/tellers/" + encodeURIComponent(tellerId));
-      document.title = (teller.name || "Teller") + " · Phaneroo SACCO";
+      document.title = (teller.name || "Teller") + " · " + ((window.DeskBrand && window.DeskBrand.current()) || { name: "Phaneroo SACCO" }).name;
       setText("teller-title", teller.name || ("Teller " + tellerId));
       setText("page-sub", (teller.officeName || "") + " · started " + api.formatDate(teller.startDate));
       setText("teller-name", teller.name || "");
@@ -674,6 +674,7 @@
           var path = isLoan ? "/loans/" + encodeURIComponent(v.acct) + "/transactions?command=repayment" :
             "/savingsaccounts/" + encodeURIComponent(v.acct) + "/transactions?command=" + (isIn ? "deposit" : "withdrawal");
           var result = await api.post(path, body);
+          /* Ids only: the alerts service reads amount, balance and phone from Fineract. */
           notifyAlert({
             type: isLoan ? "loan_repay" : (isIn ? "deposit" : "withdrawal"),
             transactionId: result && result.resourceId,
@@ -1320,7 +1321,8 @@
             var id = "perm-" + gi + "-" + i;
             var hay = (p.code + " " + humanize(p)).toLowerCase();
             return '<label class="perm-item" for="' + id + '" data-row="' + esc(hay) + '"><input type="checkbox" id="' + id + '" data-code="' + esc(p.code) + '"' + (p.selected ? " checked" : "") + dis + " />" +
-              '<span><span class="perm-name">' + esc(humanize(p)) + '</span><span class="perm-code mono">' + esc(p.code) + "</span></span></label>";
+              '<span><span class="perm-name">' + esc(humanize(p)) + '</span><span class="perm-code mono">' + esc(p.code) + "</span>" +
+              (p.code === "BYPASS_TWOFACTOR" ? '<span class="chip red">Service roles only — skips sign-in codes</span>' : "") + "</span></label>";
           }).join("") + "</div></details>";
       }).join("");
       setText("perm-title", "Permissions · " + (editing.role.name || data.name));

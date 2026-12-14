@@ -51,6 +51,7 @@ function buildContext(type, facts, config) {
     reference: plain(f.reference, 40),
     date: formatDate(f.date) || today(f.nowMs),
     memberName: plain(f.memberName, 60),
+    headline: plain(f.headline, 100),
     branch: plain((config && config.branchContact) || "your SACCO branch", 60)
   };
   const ctx = {};

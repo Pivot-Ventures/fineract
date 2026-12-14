@@ -55,6 +55,10 @@ With neither `FINERACT_URL` nor `ALERTS_SERVICE_KEY` set, every route except `/v
 | `ALERTS_RATE_PER_MINUTE` | `120` | Requests per client IP per minute on every route except health (429 beyond). |
 | `ALERTS_TRUST_PROXY` | (empty) | `true` = take the client IP from the last `X-Forwarded-For` entry (set behind Caddy). |
 | `ALERTS_EXTRA_PREFIXES` | (empty) | Comma-separated E.164 prefixes (e.g. `+2547`) accepted besides Ugandan mobiles, in full `+` form only. |
+| `ALERTS_OTP_COUNTRIES` | `UG,KE,TZ,RW,GB,US,AE,ZA` | ISO 3166 alpha-2 countries whose numbers may receive **verification codes** (`/v1/otp` only). Uganda accepts the local forms; the others must be in `+`/`00` international form. `US` (+1) also admits Canada and the Caribbean. Unknown codes are ignored. Transactional alerts stay Uganda-only (plus `ALERTS_EXTRA_PREFIXES`). |
+| `ALERTS_OTP_PER_HOUR` | `5` | Verification codes per destination per rolling hour (1–20), counted separately from alerts; the daily cap still applies. Over the limit → 429. |
+| `ALERTS_OTP_TTL_MINUTES` | `10` | Expiry stated in the OTP text (the gateway enforces the real expiry). |
+| `ALERTS_OTP_BRAND` | `Zera Covenant Scheme` | Name at the start of the OTP text. |
 | `ALERTS_BRANCH_CONTACT` | `your SACCO branch` | Text for `{{branch}}` ("If this wasn't you, call …"). |
 | `ALERTS_DATA_DIR` | `alerts/data` | Directory for `store.json`. |
 | `ALERTS_DATA_FILE` | (empty) | Full store path; overrides `ALERTS_DATA_DIR`. |
@@ -122,11 +126,23 @@ Idempotency key (server-side): `${type}:${accountId}:${txId}` (for transfers `tr
 }
 ```
 
-- `type`: `transfer`, `loan_repay`, `pin`, `activation`, `mobile_blocked`.
+- `type`: every type except the staff-only `deposit`, `withdrawal`, `loan_disburse`: `transfer`, `loan_repay`, `pin`, `activation`, `mobile_blocked`, and the Zera scheme types `registration_received`, `registration_approved`, `registration_rejected`, `member_suspended`, `payment_received`, `payment_failed`, `subscription_due`, `subscription_overdue`, `savings_reminder`, `contribution_missed`, `goal_reached`, `signatory_approval_needed`, `child_adult_notice`, `announcement`.
 - `idempotencyKey`: required, ≤ 100 printable ASCII characters, deduplicated (repeat → earlier result, `"duplicate": true`).
 - `phone`: required, Ugandan mobile (rules below); otherwise 400.
 - `memberId`: optional, ≤ 64 `[A-Za-z0-9_-]`.
-- `context` (all optional): `amount`, `balance` numbers; `account` ≤ 32 alphanumerics (masked to `****1234`); `reference` ≤ 40 `[A-Za-z0-9 _./-]`; `memberName` ≤ 60, no control characters or braces. Unknown context keys are ignored. There is no field for an activation code or PIN, and templates cannot reference one.
+- `context` (all optional): `amount`, `balance` numbers; `account` ≤ 32 alphanumerics (masked to `****1234`); `reference` ≤ 40 `[A-Za-z0-9 _./-]`; `memberName` ≤ 60, no control characters or braces. `date` `yyyy-MM-dd` (due date, defaults to today); `headline` ≤ 100, no control characters, braces or angle brackets (announcement only). Unknown context keys are ignored. There is no field for an activation code, OTP or PIN, and templates cannot reference one.
+
+### `POST /v1/otp` (service key only)
+
+```json
+{ "phone": "+447700900123", "purpose": "registration", "code": "493817" }
+```
+
+- Staff credentials get 403. `purpose`: `registration`, `profile`, `recovery`, `login`. `code`: 4–8 digits.
+- `phone`: a Ugandan mobile (any accepted form) or an E.164 number of a country in `ALERTS_OTP_COUNTRIES`; otherwise 400. Email codes are sent by the member gateway over SMTP; `{ "email": … }` alone gets 400.
+- Fixed text, not a template and not editable: `<ALERTS_OTP_BRAND>: your verification code is 493817. It expires in 10 minutes. Never share it with anyone, including Scheme staff.` SMS only (Africa’s Talking); dry-run unless live.
+- At most `ALERTS_OTP_PER_HOUR` (5) per destination per hour, in a bucket separate from transactional alerts → 429 beyond. No idempotency: every call is a new code.
+- The code is never logged, never stored, never returned: the delivery row (`type: "otp"`) holds the masked phone and the message length only, and provider errors are scrubbed of it.
 
 ### Response (both callers)
 
@@ -148,7 +164,7 @@ Idempotency key (server-side): `${type}:${accountId}:${txId}` (for transfers `tr
 ### Admin routes (staff with the admin permission)
 
 - `GET /v1/settings`: mode, channel order, caps, rate limit, which providers are configured/live. Never keys.
-- `GET /v1/templates`, `GET /v1/templates/:type`, `PUT /v1/templates/:type`: the eight types are fixed (no create/delete). Tokens outside the type's whitelist are rejected with 400.
+- `GET /v1/templates`, `GET /v1/templates/:type`, `PUT /v1/templates/:type`: the 22 types are fixed (no create/delete; OTP has no template). Tokens outside the type's whitelist are rejected with 400.
 - `POST /v1/test-send` `{ "type": "deposit", "phone": "0772…", "channel": "sms" | "whatsapp" (optional) }`: renders the template with sample values to the given Ugandan mobile, ignoring the on/off toggles. Counts toward the caps.
 - `GET /v1/deliveries?limit=50`: newest first, phones masked, no message text.
 
@@ -179,6 +195,12 @@ Only Ugandan mobiles: normalised to `+256` then `[37]` and 8 digits. Accepted fo
 | `pin` | memberName, date, branch | `sacco_pin`: branch |
 | `activation` | memberName, date, branch | `sacco_activation`: branch — "Mobile banking was activated on a new phone. If this wasn't you, call {{branch}} now." Never contains a code. |
 | `mobile_blocked` | memberName, date, branch | `sacco_mobile_blocked`: branch |
+| `registration_received`, `registration_approved` | memberName, reference (application ref / membership number), date, branch | `zcs_<type>`: reference |
+| `registration_rejected`, `member_suspended`, `child_adult_notice` | memberName, date, branch | `zcs_<type>`: branch (child: date, branch) |
+| `payment_received`, `payment_failed`, `subscription_due`, `subscription_overdue`, `savings_reminder`, `contribution_missed`, `goal_reached`, `signatory_approval_needed` | amount, account, reference, date, memberName, branch | `zcs_<type>`: amount and reference / date |
+| `announcement` | memberName, headline, date, branch | `zcs_announcement`: headline |
+
+The Zera texts start with "Zera Scheme:" and say what happened and what to do next; edit them in the admin screen. None can carry a code, PIN, phone or ID number.
 
 Create the WhatsApp templates in the [LipeChat portal](https://docs.lipachat.com/) with the exact names, then turn `whatsappEnabled` on. SMS is on by default. A store from an earlier release is migrated on read: missing types are added, retired types dropped, and the old seeded savings-activation / PIN text replaced.
 

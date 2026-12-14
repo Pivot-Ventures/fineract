@@ -18,33 +18,58 @@
 
   var sess = api.getSession() || {};
 
-  /* Payments portal, with the gateway OpenAPI kept one click away. */
-  var sidebarNav = document.querySelector(".sidebar-nav");
-  if (sidebarNav && !sidebarNav.querySelector("[data-nav='payments']")) {
-    var overview = sidebarNav.querySelector(".nav-group");
-    if (overview) {
-      var paymentsLink = document.createElement("a");
-      paymentsLink.className = "nav-link";
-      paymentsLink.setAttribute("data-nav", "payments");
-      paymentsLink.href = "/payments-portal/";
-      paymentsLink.innerHTML = "<span class=\"nav-icon\" aria-hidden=\"true\">💳</span> Payments portal";
-      overview.appendChild(paymentsLink);
-      var docsLink = document.createElement("a");
-      docsLink.className = "nav-link";
-      docsLink.setAttribute("data-nav", "payments-docs");
-      docsLink.href = "/payments/docs";
-      docsLink.target = "_blank";
-      docsLink.rel = "noopener";
-      docsLink.innerHTML = "<span class=\"nav-icon\" aria-hidden=\"true\">↗</span> Payments API docs";
-      overview.appendChild(docsLink);
-      var alertsLink = document.createElement("a");
-      alertsLink.className = "nav-link";
-      alertsLink.setAttribute("data-nav", "transactional-alerts");
-      alertsLink.href = "/transactional-alerts/";
-      alertsLink.innerHTML = "<span class=\"nav-icon\" aria-hidden=\"true\">✉</span> Transactional alerts";
-      overview.appendChild(alertsLink);
+  /* Links that live outside the static sidebar markup: ops sub-apps, and the scheme modules
+     (one Desk page each). [data-nav, href, icon, label, permission or ""] */
+  function addNavGroup(label, links) {
+    var nav = document.querySelector(".sidebar-nav");
+    if (!nav) return;
+    var group = null;
+    nav.querySelectorAll(".nav-group-label").forEach(function (g) { if (g.textContent === label) group = g.parentNode; });
+    if (!group) {
+      group = document.createElement("div");
+      group.className = "nav-group";
+      var title = document.createElement("div");
+      title.className = "nav-group-label";
+      title.textContent = label;
+      group.appendChild(title);
+      var members = null;
+      nav.querySelectorAll(".nav-group-label").forEach(function (g) { if (g.textContent === "Members") members = g.parentNode; });
+      if (members && members.nextSibling) nav.insertBefore(group, members.nextSibling); else nav.appendChild(group);
     }
+    links.forEach(function (l) {
+      if (nav.querySelector("[data-nav='" + l[0] + "']")) return;
+      if (l[4] && api.can && !api.can(l[4])) return;
+      var a = document.createElement("a");
+      a.className = "nav-link";
+      a.setAttribute("data-nav", l[0]);
+      a.href = l[1];
+      var icon = document.createElement("span");
+      icon.className = "nav-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = l[2];
+      a.appendChild(icon);
+      a.appendChild(document.createTextNode(" " + l[3]));
+      group.appendChild(a);
+    });
   }
+  addNavGroup("Overview", [
+    ["payments", "/payments-portal/", "💳", "Payments portal", ""],
+    ["transactional-alerts", "/transactional-alerts/", "✉", "Transactional alerts", ""]
+  ]);
+  addNavGroup("Scheme", [
+    ["applications", "applications.html", "🗂", "Member applications", "READ_CLIENT"],
+    ["institutions", "institutions.html", "🏛", "Groups & institutions", "READ_CLIENT"],
+    ["children", "children.html", "🧒", "Children's accounts", "READ_CLIENT"],
+    ["obligations", "obligations.html", "🧾", "Fees & subscriptions", "READ_CLIENT"],
+    ["contributions", "contributions.html", "📈", "Savings compliance", "READ_SAVINGSACCOUNT"],
+    ["share-register", "share-register.html", "◈", "Share register", "READ_SHAREACCOUNT"],
+    ["finance-dashboard", "finance-dashboard.html", "▤", "Collections dashboard", "READ_JOURNALENTRY"],
+    ["reconciliation", "reconciliation.html", "⇄", "Reconciliation", "READ_JOURNALENTRY"],
+    ["announcements", "announcements.html", "📣", "Announcements & content", ""],
+    ["support", "support.html", "💬", "Member enquiries", "READ_CLIENT"],
+    ["audit-trail", "audit-trail.html", "🕵", "Audit trail", "READ_AUDIT"],
+    ["scheme-settings", "scheme-settings.html", "⚙", "Scheme settings", "ALL_FUNCTIONS"]
+  ]);
 
   /* ---------- nav ---------- */
   if (page) {

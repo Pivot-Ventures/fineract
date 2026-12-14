@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>MSG{D6}</MsgId><CreDtTm>{D}T23:00:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>STMT-{D6}</Id>
+      <Acct><Id><Othr><Id>9030012345678</Id></Othr></Id><Ccy>UGX</Ccy></Acct>
+      <Ntry>
+        <Amt Ccy="UGX">250000.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>{D}</Dt></BookgDt><ValDt><Dt>{D}</Dt></ValDt>
+        <AcctSvcrRef>FT2634100001</AcctSvcrRef>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>NOTPROVIDED</EndToEndId></Refs>
+          <RmtInf><Ustrd>ZCS-BK1234 J OKELLO 0772441203</Ustrd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="UGX">90000</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <ValDt><Dt>{D}</Dt></ValDt><AcctSvcrRef>BATCH77</AcctSvcrRef>
+        <NtryDtls>
+          <TxDtls><Refs><TxId>B77-1</TxId></Refs><Amt Ccy="UGX">50000</Amt><RmtInf><Ustrd>ZCS-BT0001</Ustrd></RmtInf></TxDtls>
+          <TxDtls><Refs><TxId>B77-2</TxId></Refs><Amt Ccy="UGX">40000</Amt><RmtInf><Ustrd>ZCS-BT0002</Ustrd></RmtInf></TxDtls>
+        </NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="UGX">70000</Amt><CdtDbtInd>CRDT</CdtDbtInd><RvslInd>true</RvslInd><Sts>BOOK</Sts>
+        <ValDt><Dt>{D}</Dt></ValDt><AcctSvcrRef>FT2634100099</AcctSvcrRef>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="UGX">12000</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>PDNG</Sts>
+        <ValDt><Dt>{D}</Dt></ValDt><AcctSvcrRef>PEND1</AcctSvcrRef>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

@@ -86,9 +86,7 @@
         render(res);
         api.toast("Mobile banking updated", "success");
       }
-      /* No Desk alert here. A browser must not choose the phone or the text, and
-         activation codes stay on this screen. PIN and block alerts are sent by a
-         server that holds ALERTS_SERVICE_KEY, not by this page. */
+      /* No Desk alert here: the member gateway sends pin/unlock alerts itself. */
     } catch (e) {
       api.toast(e.message, "error");
     } finally {

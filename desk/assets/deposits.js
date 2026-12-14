@@ -10,7 +10,7 @@
   if (!api || !api.isLoggedIn()) return;
 
   var page = document.body.getAttribute("data-page") || "";
-  var PAGES = ["savings", "savings-detail", "shares", "share-detail", "fixed-deposits", "fd-detail", "recurring-deposits", "rd-detail"];
+  var PAGES = ["savings", "savings-detail", "shares", "share-detail", "fixed-deposits", "fd-detail"];
   if (PAGES.indexOf(page) < 0) return;
 
   var esc = api.escapeHtml;
@@ -504,6 +504,7 @@
           return call("post", "/savingsaccounts/" + enc(a.id) + "/transactions?command=" + (isDep ? "deposit" : "withdrawal"), withDate(Object.assign({
             transactionDate: v.date, transactionAmount: String(v.amount), note: v.note || ""
           }, paymentBits(v)))).then(function (result) {
+            /* Ids only: the alerts service reads amount, balance and phone from Fineract. */
             notifyAlert({
               type: isDep ? "deposit" : "withdrawal",
               savingsAccountId: (result && result.savingsId) || a.id,
@@ -574,7 +575,10 @@
         fields: [dateField(label + " on", "date")],
         onSubmit: function (v) {
           var body = {}; body[dateKey] = v.date;
-          return call("post", "/savingsaccounts/" + enc(a.id) + "?command=" + cmd, withDate(body));
+          return call("post", "/savingsaccounts/" + enc(a.id) + "?command=" + cmd, withDate(body)).then(function (result) {
+            /* No alert on savings activation: "activation" now means mobile banking on a new phone, sent by the gateway. */
+            return result;
+          });
         }
       }).then(done(label === "Approve" ? "Account approved" : "Account activated"));
     };
@@ -1299,172 +1303,6 @@
     onAction("fd-close", function () { return fdCloseFlow(false); });
     document.addEventListener("desk:refresh", refreshFd);
     refreshFd();
-  }
-
-  /* ====================================================== RECURRING DEPOSITS */
-  function writes() {
-    if (!window.DeskWrites) throw new Error("desk-writes.js is not loaded");
-    return window.DeskWrites;
-  }
-
-  if (page === "recurring-deposits") {
-    var rdList = accountList({
-      cols: 8, empty: "No recurring deposits yet",
-      fetchPage: function (off, lim) { return call("get", "/recurringdepositaccounts?paged=true&offset=" + off + "&limit=" + lim + "&orderBy=id&sortOrder=DESC"); },
-      fetchAll: function () { return fetchChunks(function (off, lim) { return "/recurringdepositaccounts?paged=true&offset=" + off + "&limit=" + lim + "&orderBy=id&sortOrder=DESC"; }); },
-      productId: function (a) { return a.depositProductId; },
-      row: function (a) {
-        var href = "rd-detail.html?id=" + enc(a.id);
-        return "<tr><td class=\"mono\"><a href=\"" + href + "\">" + esc(a.accountNo) + "</a></td><td>" + memberCell(a) +
-          '</td><td class="mono text-right">' + money(a.depositAmount) + "</td><td>" +
-          esc(a.depositPeriod ? a.depositPeriod + " " + String((a.depositPeriodFrequency || {}).value || "").toLowerCase() : "—") +
-          '</td><td class="mono text-right">' + money(a.mandatoryRecommendedDepositAmount) + "</td><td>" +
-          api.statusBadge(a.status) + '</td><td class="mono text-right">' + money((a.summary || {}).accountBalance) +
-          '</td><td><a class="btn btn-sm btn-ghost" href="' + href + '">View</a></td></tr>';
-      }
-    });
-    run(function () { return rdList.load(0); });
-    onAction("rd-open", function () { return openRecurringDeposit(null); });
-    document.addEventListener("desk:refresh", function () { run(rdList.refresh); });
-  }
-
-  async function openRecurringDeposit(preset) {
-    var products = await call("get", "/recurringdepositproducts");
-    products = Array.isArray(products) ? products : [];
-    if (!products.length) throw new Error("No recurring deposit product is configured. Create one on this page first.");
-    var member = preset || await chooseMember("Open recurring deposit — choose member");
-    if (!member) return;
-    var product = products[0];
-    if (products.length > 1) {
-      var pv = await api.openDialog({
-        title: "Recurring deposit product", submitLabel: "Continue",
-        fields: [{ key: "productId", label: "Product", type: "select", required: true, options: products.map(function (p) { return { value: p.id, label: p.name }; }) }]
-      });
-      if (!pv) return;
-      product = productById(products, pv.productId);
-    }
-    var savs = await memberSavings(member.id);
-    var result = null;
-    var v = await api.openDialog({
-      title: "Open recurring deposit for " + member.name, submitLabel: "Open",
-      message: product.name + " · installment is collected on the schedule after activation.",
-      fields: [
-        { key: "depositAmount", label: "Opening deposit (UGX)", amount: true, required: true, value: product.depositAmount ? String(product.depositAmount) : "" },
-        { key: "mandatoryRecommendedDepositAmount", label: "Installment amount (UGX)", amount: true, required: true, value: product.depositAmount ? String(product.depositAmount) : "" },
-        { key: "depositPeriod", label: "Number of installments", type: "number", required: true, value: "12" },
-        { key: "linkAccountId", label: "Collect from savings (optional)", type: "select", options: [{ value: "", label: "Cash at the counter" }].concat(savs.map(function (s) { return { value: s.id, label: savingsLabel(s) }; })) },
-        dateField("Submitted on")
-      ],
-      onSubmit: function (val) {
-        var body = writes().recurringDepositAccountPayload({
-          clientId: member.id,
-          productId: product.id,
-          submittedOnDate: val.date,
-          depositAmount: val.depositAmount,
-          mandatoryRecommendedDepositAmount: val.mandatoryRecommendedDepositAmount,
-          depositPeriod: val.depositPeriod,
-          depositPeriodFrequencyId: 2,
-          linkAccountId: val.linkAccountId
-        });
-        return call("post", "/recurringdepositaccounts", body).then(function (created) {
-          result = created.savingsId || created.resourceId;
-        });
-      }
-    });
-    if (v && result) {
-      api.toast("Recurring deposit submitted", "success");
-      setTimeout(function () { location.href = "rd-detail.html?id=" + enc(result); }, 300);
-    }
-  }
-
-  if (page === "rd-detail") {
-    var rdId = api.qs("id");
-    var rd = null;
-    var paintRd = async function () {
-      if (!rdId) throw new Error("Open a recurring deposit from the list.");
-      var a = rd = await call("get", "/recurringdepositaccounts/" + enc(rdId) + "?associations=transactions");
-      var st = a.status || {};
-      document.title = "Recurring deposit " + a.accountNo + SUFFIX;
-      setText("rd-title", "Recurring deposit " + a.accountNo);
-      setText("page-sub", (a.clientName || "") + " · " + (a.depositProductName || ""));
-      setText("rd-product", a.depositProductName);
-      setHtml("rd-status", api.statusBadge(st));
-      setText("rd-account", "#" + a.accountNo);
-      var link = $("rd-client");
-      if (link) { link.textContent = a.clientName || "—"; link.href = "client-detail.html?id=" + enc(a.clientId || ""); }
-      setText("rd-amount", money(a.depositAmount));
-      setText("rd-installment", money(a.mandatoryRecommendedDepositAmount));
-      setText("rd-term", a.depositPeriod ? a.depositPeriod + " " + String((a.depositPeriodFrequency || {}).value || "").toLowerCase() : "—");
-      setText("rd-rate", num(a.nominalAnnualInterestRate) + "% p.a.");
-      setText("rd-balance", money((a.summary || {}).accountBalance || 0));
-      setText("rd-overdue", money(a.totalOverdueAmount || (a.summary || {}).totalOverdueAmount || 0));
-      setText("rd-maturity", a.maturityDate ? api.formatDate(a.maturityDate) : "Set on activation");
-      var active = !!st.active;
-      var matured = !!st.matured || st.id === 800;
-      toggle("rd-approve", !!st.submittedAndPendingApproval);
-      toggle("rd-activate", !!st.approved && !active);
-      toggle("rd-deposit", active);
-      toggle("rd-preclose", active && !matured);
-      toggle("rd-close", matured);
-      var tb = document.querySelector("#rd-txns tbody");
-      if (tb) {
-        tb.innerHTML = (a.transactions || []).map(function (t) {
-          var type = ((t.transactionType || {}).value || "") + (t.reversed ? " (reversed)" : "");
-          return "<tr><td>" + esc(api.formatDate(t.date)) + "</td><td>" + esc(type) + '</td><td class="mono text-right">' + money(t.amount) +
-            '</td><td class="mono text-right">' + money(t.runningBalance) + "</td></tr>";
-        }).join("") || api.emptyRow(4, "No transactions yet");
-      }
-    };
-    var refreshRd = function () { return run(paintRd); };
-    var rdDone = function (msg) { return function (r) { if (r) { api.toast(msg, "success"); return refreshRd(); } }; };
-    var rdNeed = function () { if (!rd) throw new Error("Account not loaded yet."); return rd; };
-
-    onAction("rd-approve", function () {
-      var a = rdNeed();
-      return api.openDialog({
-        title: "Approve #" + a.accountNo, submitLabel: "Approve",
-        fields: [dateField("Approved on")],
-        onSubmit: function (v) { return call("post", "/recurringdepositaccounts/" + enc(a.id) + "?command=approve", writes().recurringDepositApprovePayload(v.date)); }
-      }).then(rdDone("Recurring deposit approved"));
-    });
-    onAction("rd-activate", function () {
-      var a = rdNeed();
-      return api.openDialog({
-        title: "Activate #" + a.accountNo, submitLabel: "Activate",
-        fields: [dateField("Activated on")],
-        onSubmit: function (v) { return call("post", "/recurringdepositaccounts/" + enc(a.id) + "?command=activate", writes().recurringDepositActivatePayload(v.date)); }
-      }).then(rdDone("Recurring deposit activated"));
-    });
-    onAction("rd-deposit", async function () {
-      var a = rdNeed();
-      var pt = await payTypeField("Payment type");
-      return api.openDialog({
-        title: "Deposit installment on #" + a.accountNo, submitLabel: "Post deposit",
-        fields: [
-          { key: "amount", label: "Amount (UGX)", amount: true, required: true, value: a.mandatoryRecommendedDepositAmount ? String(a.mandatoryRecommendedDepositAmount) : "" },
-          pt, dateField("Date"), noteField()
-        ],
-        onSubmit: function (v) {
-          return call("post", "/recurringdepositaccounts/" + enc(a.id) + "/transactions?command=deposit", writes().recurringDepositTxnPayload(v));
-        }
-      }).then(rdDone("Installment deposited"));
-    });
-    var rdClose = function (premature) {
-      var a = rdNeed();
-      return api.openDialog({
-        title: (premature ? "Premature close" : "Close") + " #" + a.accountNo, submitLabel: premature ? "Close early" : "Close",
-        message: premature ? "Premature close may forfeit part of the interest. Fineract calculates the payable amount." : "Close the recurring deposit.",
-        fields: [dateField("Close on"), noteField()],
-        onSubmit: function (v) {
-          var body = writes().recurringDepositClosePayload({ date: v.date, onAccountClosureId: 100, note: v.note });
-          return call("post", "/recurringdepositaccounts/" + enc(a.id) + "?command=" + (premature ? "prematureClose" : "close"), body);
-        }
-      }).then(rdDone("Recurring deposit closed"));
-    };
-    onAction("rd-preclose", function () { return rdClose(true); });
-    onAction("rd-close", function () { return rdClose(false); });
-    document.addEventListener("desk:refresh", refreshRd);
-    refreshRd();
   }
 })();
 /* ===== END SAVINGS/SHARES/FD ===== */

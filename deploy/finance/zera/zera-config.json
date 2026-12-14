@@ -1,0 +1,156 @@
+{
+  "_about": "Zera Covenant Scheme (ZCS) finance configuration for a fresh Fineract tenant. Applied by apply_zera.py (reuses ../apply_config.py). Values marked _board are draft defaults that need a Zera Board decision; see REVIEW.md.",
+  "version": "2026-12-08",
+  "currency": {"code": "UGX", "decimals": 0},
+  "globalConfigurations": [],
+  "codes": {},
+  "glAccounts": [
+    {"code": "1000", "name": "ASSETS", "type": "ASSET", "usage": "HEADER"},
+    {"code": "1100", "name": "Cash, bank and collections", "type": "ASSET", "usage": "HEADER", "parent": "1000"},
+    {"code": "1110", "name": "Cash on hand", "type": "ASSET", "parent": "1100"},
+    {"code": "1120", "name": "Bank - operating account", "type": "ASSET", "parent": "1100", "_board": "Which bank holds the Scheme's operating account (one GL account per bank account)."},
+    {"code": "1130", "name": "Bank transfer collections clearing", "type": "ASSET", "parent": "1100"},
+    {"code": "1140", "name": "MTN MoMo collections clearing", "type": "ASSET", "parent": "1100"},
+    {"code": "1150", "name": "Airtel Money collections clearing", "type": "ASSET", "parent": "1100"},
+    {"code": "1160", "name": "Card collections clearing", "type": "ASSET", "parent": "1100"},
+    {"code": "1170", "name": "Fee and share receipts clearing", "type": "ASSET", "parent": "1100", "_note": "Fineract posts client-charge payments (joining fee, subscriptions) to the fund-source mapping and share purchases to the share product's reference account, whatever the payment channel. Reconciliation moves them to 1130-1160 per channel."},
+    {"code": "1300", "name": "Receivables", "type": "ASSET", "usage": "HEADER", "parent": "1000"},
+    {"code": "1310", "name": "Interest receivable", "type": "ASSET", "parent": "1300"},
+    {"code": "1320", "name": "Fees receivable", "type": "ASSET", "parent": "1300"},
+    {"code": "1330", "name": "Penalties receivable", "type": "ASSET", "parent": "1300"},
+    {"code": "1340", "name": "Overdraft portfolio (unused)", "type": "ASSET", "parent": "1300"},
+    {"code": "1900", "name": "Suspense and transfers", "type": "ASSET", "usage": "HEADER", "parent": "1000"},
+    {"code": "1910", "name": "Asset transfers in suspense", "type": "ASSET", "parent": "1900"},
+
+    {"code": "2000", "name": "LIABILITIES", "type": "LIABILITY", "usage": "HEADER"},
+    {"code": "2100", "name": "Member deposits", "type": "LIABILITY", "usage": "HEADER", "parent": "2000"},
+    {"code": "2110", "name": "Member savings", "type": "LIABILITY", "parent": "2100"},
+    {"code": "2120", "name": "Children's savings", "type": "LIABILITY", "parent": "2100"},
+    {"code": "2130", "name": "Institutional savings", "type": "LIABILITY", "parent": "2100"},
+    {"code": "2200", "name": "Interest payable", "type": "LIABILITY", "usage": "HEADER", "parent": "2000"},
+    {"code": "2210", "name": "Interest payable - member savings", "type": "LIABILITY", "parent": "2200"},
+    {"code": "2220", "name": "Interest payable - children's savings", "type": "LIABILITY", "parent": "2200"},
+    {"code": "2230", "name": "Interest payable - institutional savings", "type": "LIABILITY", "parent": "2200"},
+    {"code": "2300", "name": "Other liabilities", "type": "LIABILITY", "usage": "HEADER", "parent": "2000"},
+    {"code": "2340", "name": "Savings transfers in suspense", "type": "LIABILITY", "parent": "2300"},
+    {"code": "2350", "name": "Dividends payable", "type": "LIABILITY", "parent": "2300"},
+    {"code": "2360", "name": "Share purchases awaiting approval", "type": "LIABILITY", "parent": "2300"},
+    {"code": "2370", "name": "Escheat liability", "type": "LIABILITY", "parent": "2300"},
+    {"code": "2390", "name": "Suspense - unmatched receipts", "type": "LIABILITY", "parent": "2300", "_note": "Money received that reconciliation cannot match to a member yet. Cleared by a checked manual allocation."},
+
+    {"code": "3000", "name": "EQUITY", "type": "EQUITY", "usage": "HEADER"},
+    {"code": "3100", "name": "Share capital", "type": "EQUITY", "usage": "HEADER", "parent": "3000"},
+    {"code": "3110", "name": "Share capital - ordinary", "type": "EQUITY", "parent": "3100"},
+    {"code": "3120", "name": "Share capital - founder", "type": "EQUITY", "parent": "3100"},
+    {"code": "3200", "name": "Retained earnings", "type": "EQUITY", "parent": "3000"},
+    {"code": "3900", "name": "Opening balances contra", "type": "EQUITY", "parent": "3000"},
+
+    {"code": "4000", "name": "INCOME", "type": "INCOME", "usage": "HEADER"},
+    {"code": "4100", "name": "Membership income", "type": "INCOME", "usage": "HEADER", "parent": "4000"},
+    {"code": "4110", "name": "Joining fees", "type": "INCOME", "parent": "4100"},
+    {"code": "4120", "name": "Annual subscriptions", "type": "INCOME", "parent": "4100"},
+    {"code": "4190", "name": "Other fee income", "type": "INCOME", "parent": "4100"},
+    {"code": "4240", "name": "Penalty income", "type": "INCOME", "parent": "4100"},
+    {"code": "4330", "name": "Overdraft interest income (unused)", "type": "INCOME", "parent": "4100"},
+
+    {"code": "5000", "name": "EXPENSES", "type": "EXPENSE", "usage": "HEADER"},
+    {"code": "5100", "name": "Interest on savings", "type": "EXPENSE", "usage": "HEADER", "parent": "5000"},
+    {"code": "5110", "name": "Interest expense - member savings", "type": "EXPENSE", "parent": "5100"},
+    {"code": "5120", "name": "Interest expense - children's savings", "type": "EXPENSE", "parent": "5100"},
+    {"code": "5130", "name": "Interest expense - institutional savings", "type": "EXPENSE", "parent": "5100"},
+    {"code": "5220", "name": "Write-offs", "type": "EXPENSE", "parent": "5000"}
+  ],
+  "financialActivityMappings": {
+    "assetTransfer": "1910",
+    "liabilityTransfer": "2340",
+    "fundSource": "1170",
+    "payableDividends": "2350",
+    "openingBalancesTransferContra": "3900"
+  },
+  "paymentTypes": [
+    {"key": "cash", "name": "Cash", "isCashPayment": true, "gl": "1110", "_note": "Office receipts only; members pay by mobile money, card or bank."},
+    {"key": "mtn", "name": "MTN Mobile Money", "gl": "1140"},
+    {"key": "airtel", "name": "Airtel Money", "gl": "1150"},
+    {"key": "card", "name": "Card", "gl": "1160"},
+    {"key": "bank", "name": "Bank transfer", "gl": "1130"}
+  ],
+  "defaultFundSource": "1110",
+  "depositAccounting": {
+    "transfersInSuspense": "2340", "incomeFromFees": "4190", "incomeFromPenalties": "4240",
+    "feesReceivable": "1320", "penaltiesReceivable": "1330", "interestReceivable": "1310",
+    "overdraftPortfolio": "1340", "incomeFromInterest": "4330", "writeOff": "5220", "escheatLiability": "2370"
+  },
+  "charges": [
+    {"key": "joiningFee", "name": "ZCS joining fee", "appliesTo": "client", "timeType": 2, "calculationType": 1, "amount": 50000, "incomeGl": "4110",
+     "_note": "One-time client charge (specified due date), added by the gateway when an application is approved. Amount editable in Desk -> Scheme settings (syncs the charge on confirmation)."},
+    {"key": "annualSubscription", "name": "ZCS annual subscription", "appliesTo": "client", "timeType": 2, "calculationType": 1, "amount": 20000, "incomeGl": "4120",
+     "_note": "Client charge raised by the gateway's daily job on each renewal date (due date = period start)."}
+  ],
+  "shareProducts": [
+    {"key": "ordinary", "name": "ZCS Ordinary Shares", "shortName": "ZSO", "description": "Ordinary member share capital",
+     "unitPrice": 50000, "totalShares": 10000000, "sharesIssued": 10000000, "minimumShares": 1, "nominalShares": 1, "maximumShares": 100,
+     "minimumActivePeriodForDividends": 0, "lockinPeriod": 0, "lockinPeriodType": 2,
+     "gl": {"shareReference": "1170", "shareSuspense": "2360", "shareEquity": "3110", "incomeFromFees": "4190"},
+     "_board": "Share price UGX 50,000; minimum 1 share for membership; maximum 100 shares per ordinary member (scope 3.3). Resale/transfer is Phase 3."},
+    {"key": "founder", "name": "ZCS Founder Shares", "shortName": "ZSF", "description": "Founder member share capital",
+     "unitPrice": 50000, "totalShares": 10000000, "sharesIssued": 10000000, "minimumShares": 1, "nominalShares": 1, "maximumShares": 100,
+     "minimumActivePeriodForDividends": 0, "lockinPeriod": 0, "lockinPeriodType": 2,
+     "gl": {"shareReference": "1170", "shareSuspense": "2360", "shareEquity": "3120", "incomeFromFees": "4190"},
+     "_board": "Founder limit: draft 100 shares, same as ordinary. The Board sets the founder limit and who qualifies as a founder."}
+  ],
+  "savingsProducts": [
+    {"key": "member", "name": "ZCS Member Savings", "shortName": "ZMS", "description": "Member savings; minimum UGX 20,000 a month (tracked by the gateway, not enforced by Fineract)",
+     "nominalAnnualInterestRate": 5, "compounding": 4, "posting": 4, "calculation": 1, "daysInYear": 365,
+     "minRequiredOpeningBalance": 0, "minRequiredBalance": 0, "enforceMinRequiredBalance": false,
+     "lockinPeriod": 12, "lockinPeriodType": 2, "charges": [],
+     "gl": {"control": "2110", "interestExpense": "5110", "interestPayable": "2210"},
+     "_board": "Interest 5% p.a. on the daily balance, compounded and posted monthly (draft). Withdrawals locked for 12 months from account activation (Fineract lock-in = the scope's 12-month eligibility period)."},
+    {"key": "children", "name": "ZCS Children's Savings", "shortName": "ZCH", "description": "Savings for members' children (guardian-operated)",
+     "nominalAnnualInterestRate": 5, "compounding": 4, "posting": 4, "calculation": 1, "daysInYear": 365,
+     "minRequiredOpeningBalance": 0, "minRequiredBalance": 0, "enforceMinRequiredBalance": false,
+     "lockinPeriod": 12, "lockinPeriodType": 2, "charges": [],
+     "gl": {"control": "2120", "interestExpense": "5120", "interestPayable": "2220"},
+     "_board": "Interest rate and lock-in for children's savings (draft: same as member savings). Withdrawals before 18 are refused by policy (children.withdrawalsAllowed = false)."},
+    {"key": "institution", "name": "ZCS Institutional Savings", "shortName": "ZIS", "description": "Savings for groups and institutions (multi-signatory)",
+     "nominalAnnualInterestRate": 5, "compounding": 4, "posting": 4, "calculation": 1, "daysInYear": 365,
+     "minRequiredOpeningBalance": 0, "minRequiredBalance": 0, "enforceMinRequiredBalance": false,
+     "lockinPeriod": 12, "lockinPeriodType": 2, "charges": [],
+     "gl": {"control": "2130", "interestExpense": "5130", "interestPayable": "2230"},
+     "_board": "Interest rate, lock-in and monthly minimum for institutions (draft: same as members)."}
+  ],
+  "jobs": {
+    "activate": ["Post Interest For Savings", "Add Accrual Transactions For Savings", "Purge Processed Commands"],
+    "deactivate": ["Update SMS Outbound with Campaign Message", "Send Messages to SMS Gateway", "Get Delivery Reports from SMS Gateway",
+                   "Execute Email", "Update Email Outbound with campaign message", "Execute Report Mailing Jobs"],
+    "_note": "Interest is calculated and posted by Fineract ('Post Interest For Savings', nightly) per the product's posting period; accruals by 'Add Accrual Transactions For Savings'. Member alerts are sent by the alerts service, not Fineract SMS."
+  },
+  "scheme": {
+    "_note": "Written into the gateway's scheme.json (Desk -> Scheme settings) together with the Fineract ids. Amounts here are the initial values; afterwards Scheme settings is the source.",
+    "fees": {"joiningFee": 50000, "annualSubscription": 20000, "renewalMonths": 12, "graceDays": 30, "firstSubscriptionAtJoining": true},
+    "shares": {"unitPrice": 50000, "minSharesForMembership": 1, "maxShares": {"ordinary": 100, "founder": 100}},
+    "savings": {"monthlyMinimum": 20000, "eligibilityMonths": 12, "inactiveAfterMonths": 3},
+    "finance": {
+      "categories": [
+        {"key": "joining_fee", "label": "Joining fees", "glCodes": ["4110"], "purposes": ["joining_fee"]},
+        {"key": "annual_subscription", "label": "Annual subscriptions", "glCodes": ["4120"], "purposes": ["annual_subscription"]},
+        {"key": "share_capital", "label": "Share capital", "glCodes": ["3110", "3120"], "purposes": ["share_purchase"]},
+        {"key": "member_savings", "label": "Member savings", "glCodes": ["2110"], "purposes": ["savings_deposit"]},
+        {"key": "children_savings", "label": "Children's savings", "glCodes": ["2120"], "purposes": ["child_savings_deposit"]},
+        {"key": "institution_savings", "label": "Institutional savings", "glCodes": ["2130"], "purposes": ["institution_savings_deposit"]}
+      ],
+      "interestExpenseGlCodes": ["5110", "5120", "5130"]
+    }
+  },
+  "boardDecisions": [
+    "Savings interest rate per product (draft 5% p.a.), calculation basis (daily balance) and posting frequency (draft monthly). Changing them later needs a new product version once members hold accounts.",
+    "Withholding tax on savings interest (URA, currently 15% for most members): configure a Fineract tax group before the first interest posting if it applies.",
+    "Founder share limit (draft 100) and who is a founder member; ordinary limit (100 per scope 3.3).",
+    "Grace days after a subscription falls due before it is 'overdue' (draft 30) and reminder lead time (draft 14 days).",
+    "Whether the first annual subscription is due at joining (draft yes) or one year after joining.",
+    "Whether joining fee / subscription / monthly minimum apply to institutions (draft yes) and children (draft no).",
+    "Savings lock-in / eligibility period (draft 12 months from account activation) and whether it also applies to children and institutions.",
+    "Which months count for 'missed contribution': draft = every calendar month that starts after the savings account opened.",
+    "Day of the month for the savings reminder (draft 25th) and when an account is 'inactive' (draft no deposit in 3 months).",
+    "Dividend policy (Phase 3): declared amount per share class, minimum holding period, withholding tax. Fineract pays dividends via 2350 Dividends payable into members' linked savings accounts."
+  ]
+}

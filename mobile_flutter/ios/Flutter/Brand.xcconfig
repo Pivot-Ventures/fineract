@@ -1,0 +1,4 @@
+// White-label identity for iOS. Switch with: scripts/brand-ios.sh zera|pivot
+// (Dart side: --dart-define=BRAND=...). Zera bundle id is a placeholder until the Scheme confirms it.
+BRAND_BUNDLE_ID = tech.pivotventures.pivosacc
+BRAND_DISPLAY_NAME = Pivosacc

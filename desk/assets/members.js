@@ -840,7 +840,7 @@
       var c = res[0];
       client = c;
       var name = fullName(c);
-      document.title = name + " · Phaneroo SACCO";
+      document.title = name + " · " + ((window.DeskBrand && window.DeskBrand.current()) || { name: "Phaneroo SACCO" }).name;
       setText("client-title", name);
       setText("client-name", name);
       $("client-status").innerHTML = api.statusBadge(c.status);

@@ -1,0 +1,23 @@
+{
+  "id": "pivot",
+  "name": "Phaneroo SACCO",
+  "shortName": "Phaneroo",
+  "deskTitle": "Phaneroo SACCO member desk",
+  "tagline": "Member desk · UGX",
+  "logo": "assets/phaneroo-logo.png",
+  "markImage": "assets/phaneroo-logo.png",
+  "mark": "P",
+  "poweredBy": "Powered by Pivot · secured connection",
+  "currency": "UGX",
+  "colors": {
+    "primary": "#2F5410",
+    "primaryDark": "#24400C",
+    "primarySoft": "#EEF6E2",
+    "accent": "#F8A11B",
+    "accentHover": "#E08E0B",
+    "accentSoft": "#FEF3DF",
+    "sidebarBg": "#1F3A0E",
+    "sidebarBgMid": "#2A4A14",
+    "sidebarText": "#D7E6C2"
+  }
+}
