@@ -139,7 +139,7 @@ services:
         condition: service_healthy
     environment:
       FINERACT_URL: http://fineract:8080/fineract-provider/api/v1
-      FINERACT_TENANT: ${FINERACT_TENANT_ID:-default}
+      FINERACT_TENANT: ${GATEWAY_TENANT_ID:-${FINERACT_TENANT_ID:-default}}
       FINERACT_USER: ${GATEWAY_FINERACT_USER:-mobile-gateway}
       FINERACT_PASSWORD: ${GATEWAY_FINERACT_PASSWORD:-}  # written by scripts/create-gateway-user.sh
       TENANT_TZ: Africa/Kampala
@@ -217,7 +217,7 @@ services:
       HOST: 0.0.0.0
       PORT: 8095
       FINERACT_URL: http://fineract:8080/fineract-provider/api/v1
-      FINERACT_TENANT: ${FINERACT_TENANT_ID:-default}
+      FINERACT_TENANT: ${GATEWAY_TENANT_ID:-${FINERACT_TENANT_ID:-default}}
       ALERTS_SERVICE_KEY: ${ALERTS_SERVICE_KEY:-}  # scripts/gen-secrets.sh; empty = gateway alerts off
       ALERTS_DATA_DIR: /app/data
       # Caddy appends the real client to X-Forwarded-For; per-IP limits use it.

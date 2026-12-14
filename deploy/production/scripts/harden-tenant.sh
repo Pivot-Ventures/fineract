@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; source ./.env; set +a
 
-tenant="${FINERACT_TENANT_ID:-default}"
+tenant="${FINERACT_SCRIPT_TENANT:-${FINERACT_TENANT_ID:-default}}"   # see lib-fineract.sh
 base="https://${DESK_DOMAIN}:${HTTPS_PORT:-443}/fineract-provider/api/v1"
 curl_tls=(--resolve "${DESK_DOMAIN}:${HTTPS_PORT:-443}:127.0.0.1")
 if [[ "${CADDY_TLS:-internal}" == internal ]]; then
