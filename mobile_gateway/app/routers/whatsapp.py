@@ -187,6 +187,16 @@ async def send_buttons(to: str, text: str, buttons: list[tuple[str, str]]) -> No
         "buttons": [{"id": i, "title": t[:20]} for i, t in buttons]})
 
 
+async def send_list(to: str, header: str, body: str, button: str, sections: list[tuple[str, list[tuple[str, str, str]]]]) -> None:
+    """A pop-up list: one button that opens sections of rows (WhatsApp: at most 10 rows in all).
+    Row = (id, title <= 24 characters, description <= 72)."""
+    await _post_lipachat("/api/v1/whatsapp/interactive/list", {
+        "messageId": uuid.uuid4().hex, "from": cfg().sender, "to": to, "headerText": header[:60], "body": body[:1024],
+        "buttonText": button[:20],
+        "buttons": [{"sectionTitle": t[:24], "sectionItems": [
+            {"id": i, "title": ti[:24], "description": d[:72]} for i, ti, d in rows]} for t, rows in sections]})
+
+
 async def send_document(to: str, url: str, filename: str, caption: str) -> None:
     await _post_lipachat("/api/v1/whatsapp/media", {
         "messageId": uuid.uuid4().hex, "to": to, "from": cfg().sender, "mediaType": "DOCUMENT", "mediaUrl": url,
@@ -211,6 +221,10 @@ class Out:
     def ask(self, text: str, *buttons: tuple[str, str]):
         self.items.append(("buttons", text, list(buttons)))
 
+    def menu(self, header: str, body: str, button: str, sections, fallback: str):
+        """A pop-up list; if the list cannot be sent the plain text `fallback` goes instead."""
+        self.items.append(("list", (header, body, button, sections), fallback))
+
     def image(self, url: str, caption: str):
         self.items.append(("image", (url, caption), None))
 
@@ -222,6 +236,12 @@ class Out:
             try:
                 if kind == "text":
                     await send_text(self.to, text)
+                elif kind == "list":
+                    try:
+                        await send_list(self.to, *text)
+                    except SendError as exc:       # an unsupported list must never leave the member without a menu
+                        log.warning("whatsapp list failed, sending text menu: %s", exc)
+                        await send_text(self.to, buttons)
                 elif kind == "doc":
                     await send_document(self.to, *text)
                 elif kind == "image":
@@ -1072,6 +1092,20 @@ MENU_ACTIONS = {
 }
 
 
+MENU_SECTIONS = [
+    ("Money", [("1", "Pay fees and savings", "Joining fee, shares, subscription, savings"),
+               ("2", "My balances", "Savings, shares and what is due"),
+               ("3", "Save money", "Add to your savings")]),
+    ("Records", [("4", "Payments and receipts", "Your latest payments, receipts as PDF"),
+                 ("5", "Statement (PDF)", "Your savings statement")]),
+    ("Family and groups", [("6", "Children's accounts", "Register a child and save for them"),
+                           ("7", "Group or organisation", "Register or view your group")]),
+    ("More", [("8", "Update my details", "Phone, email, address, next of kin"),
+              ("9", "News from the Scheme", "Latest announcements"),
+              ("10", "Talk to a person", "Reach the Scheme office")]),
+]
+
+
 def _member_menu(out: Out, s: dict, member):
     s.update(state="menu", data={}, app_id=None, token=None)
     try:
@@ -1079,7 +1113,9 @@ def _member_menu(out: Out, s: dict, member):
     except (ValueError, TypeError):
         first = ""
     hello = f"Welcome back, *{first}* 👋" if first else "Welcome back 👋"
-    out.say(f"🌱 *{brand()}*\n{hello}\nMember no. *{member['account_no']}*\n\n{MENU}")
+    text = f"🌱 *{brand()}*\n{hello}\nMember no. *{member['account_no']}*\n\n{MENU}"
+    out.menu(brand(), f"{hello}\nMember no. *{member['account_no']}*\n\nTap *Menu* to choose what you would like to do.",
+             "Menu", MENU_SECTIONS, text)
 
 
 async def _on_menu(out, s, msg, phone, digits):

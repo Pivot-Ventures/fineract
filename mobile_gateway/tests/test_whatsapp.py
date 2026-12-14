@@ -48,7 +48,7 @@ class Chat:
 
     @staticmethod
     def texts(msgs):
-        return "\n".join(m.get("message") or m.get("text") or "" for m in msgs)
+        return "\n".join(m.get("message") or m.get("text") or m.get("body") or "" for m in msgs)
 
 
 @pytest.fixture
@@ -137,8 +137,12 @@ def test_full_onboarding_then_payment(env, monkeypatch):
     ra = c.post(f"/v1/admin/applications/{app['id']}/approve", headers=OFFICER, json={})
     assert ra.status_code == 200, ra.text
     r = chat.say("menu")
-    assert "Welcome back, *Achieng* 👋" in chat.texts(r)
-    assert client["accountNo"] in chat.texts(r) and "6️⃣  Children" in chat.texts(r) and "7️⃣  Group" in chat.texts(r) and "FAMILY AND GROUPS" in chat.texts(r)
+    assert "Welcome back, *Achieng* 👋" in chat.texts(r) and client["accountNo"] in chat.texts(r)
+    menu = [m for m in r if "buttons" in m and m["buttons"] and "sectionItems" in m["buttons"][0]][0]
+    rows = [i for sec in menu["buttons"] for i in sec["sectionItems"]]
+    assert menu["buttonText"] == "Menu" and [i["id"] for i in rows] == [str(n) for n in range(1, 11)]
+    assert all(len(i["title"]) <= 24 and len(i["description"]) <= 72 for i in rows)
+    assert [s_["sectionTitle"] for s_ in menu["buttons"]] == ["Money", "Records", "Family and groups", "More"]
 
     # payments and balances go through the gateway as the member (stubbed here; Payments has its own tests)
     calls = []
@@ -218,6 +222,19 @@ def test_code_can_be_sent_in_the_chat_itself(env, monkeypatch):
     assert "in this chat" in chat.texts(r) and len(outbox) == before           # not sent by SMS
     code = re.search(r"verification code is \*(\d{6})\*", chat.texts(r)).group(1)
     assert "Number confirmed" in chat.texts(chat.say(code))
+
+
+def test_menu_list_falls_back_to_text_when_lists_are_refused(env, monkeypatch):
+    c, core, outbox, sent, _ = env
+    async def refuse(*a, **k):
+        raise whatsapp.SendError("no lists")
+    monkeypatch.setattr(whatsapp, "send_list", refuse)
+    out = whatsapp.Out("256772123456")
+    whatsapp._member_menu(out, {}, {"account_no": "000000007", "details": '{"firstName": "Achieng"}'})
+    import asyncio
+    asyncio.run(out.flush())
+    last = sent[-1]
+    assert "6️⃣  Children" in last["message"] and "Welcome back, *Achieng*" in last["message"]
 
 
 def test_banner_returns_for_a_new_conversation_and_on_start(env):
