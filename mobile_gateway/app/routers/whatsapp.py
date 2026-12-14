@@ -29,6 +29,7 @@ bodies are never stored or logged. Opt-out (STOP) is honoured before anything el
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hmac
 import ipaddress
 import json
@@ -747,10 +748,39 @@ async def _on_country(out, s, msg, phone, digits):
     _ask_otp_channel(out, s)
 
 
+_OTP_IN_CHAT: contextvars.ContextVar[bool] = contextvars.ContextVar("wa_otp_in_chat", default=False)
+_otp_patched = False
+
+
+def _install_chat_otp():
+    """WA_OTP_CHANNEL=whatsapp: the SMS code of a WhatsApp registration is sent in the chat instead.
+    Only calls made by this module's own registration step are redirected (the context variable), so the
+    app's registrations on the same gateway keep using SMS."""
+    global _otp_patched
+    if _otp_patched:
+        return
+    import sys
+    reg = sys.modules.get("app.routers.registration")
+    if reg is None:
+        return
+    original = reg.deliver_otp
+
+    async def deliver(app_id, channel, destination, code, purpose="registration"):
+        if channel == "sms" and _OTP_IN_CHAT.get():
+            await send_text(re.sub(r"\D", "", destination),
+                            f"Your {brand()} verification code is *{code}*. Never share it with anyone, including our staff.")
+            return "sent"
+        return await original(app_id, channel, destination, code, purpose)
+
+    reg.deliver_otp = deliver
+    _otp_patched = True
+
+
 def _ask_otp_channel(out: Out, s: dict):
     s["state"] = "otp_channel"
+    here = cfg().otp_channel == "whatsapp"
     out.ask("Your WhatsApp number will be your membership phone. Where should we send a *6-digit code* to confirm it?",
-            ("sms", "SMS to this number"), ("email", "My email"))
+            ("sms", "Here in WhatsApp" if here else "SMS to this number"), ("email", "My email"))
 
 
 async def _on_otp_channel(out, s, msg, phone, digits):
@@ -780,8 +810,15 @@ async def _start_registration(out: Out, s: dict, phone: str, digits: str, resend
     d = s["data"]
     channel = d.get("otp_channel", "sms")
     body = {"kind": "individual", "phone": phone, "channel": channel, "email": d.get("email")}
-    async with _gw() as http:
-        r = await http.post("/v1/register/start", json=body, headers={"X-Forwarded-For": _ip_for(digits)})
+    in_chat = channel == "sms" and cfg().otp_channel == "whatsapp"
+    if in_chat:
+        _install_chat_otp()
+    token = _OTP_IN_CHAT.set(in_chat)
+    try:
+        async with _gw() as http:
+            r = await http.post("/v1/register/start", json=body, headers={"X-Forwarded-For": _ip_for(digits)})
+    finally:
+        _OTP_IN_CHAT.reset(token)
     if r.status_code != 200:
         code, message = _err(r)
         if code == "bad_email":
@@ -790,8 +827,8 @@ async def _start_registration(out: Out, s: dict, phone: str, digits: str, resend
         return out.say(message + " Reply MENU to start over.")
     j = r.json()
     s["app_id"], s["state"] = j["applicationId"], "otp"
-    out.say(f"We sent a 6-digit code by {'SMS' if channel == 'sms' else 'email'} to *{j['destination']}*. Reply with the code. "
-            "Reply RESEND for a new one.")
+    where = "in this chat" if in_chat else f"by {'SMS' if channel == 'sms' else 'email'} to *{j['destination']}*"
+    out.say(f"We sent a 6-digit code {where}. Reply with the code. Reply RESEND for a new one.")
 
 
 async def _on_otp(out, s, msg, phone, digits):

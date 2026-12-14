@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import os
 
 import httpx
@@ -200,6 +201,21 @@ def test_first_welcome_has_logo_and_note_later_ones_do_not(env):
     r = chat.say("menu")                                   # not the first time: words and buttons only, no picture
     assert "Welcome to Zera Covenant Scheme" in chat.texts(r) and "Good to know" not in chat.texts(r)
     assert not [m for m in r if m.get("mediaType")]
+
+
+def test_code_can_be_sent_in_the_chat_itself(env, monkeypatch):
+    c, core, outbox, sent, _ = env
+    monkeypatch.setenv("WA_OTP_CHANNEL", "whatsapp")
+    whatsapp._otp_patched = False
+    chat = Chat(c, sent)
+    for step in [dict(text="Hi"), dict(button="join"), dict(button="accept"), dict(button="ug")]:
+        r = chat.say(**step)
+    assert last_buttons(r) == ["sms", "email"] and "Here in WhatsApp" in str(r)
+    before = len(outbox)
+    r = chat.say(button="sms")
+    assert "in this chat" in chat.texts(r) and len(outbox) == before           # not sent by SMS
+    code = re.search(r"verification code is \*(\d{6})\*", chat.texts(r)).group(1)
+    assert "Number confirmed" in chat.texts(chat.say(code))
 
 
 def test_banner_returns_for_a_new_conversation_and_on_start(env):
