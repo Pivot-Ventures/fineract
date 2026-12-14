@@ -137,7 +137,7 @@ def test_full_onboarding_then_payment(env, monkeypatch):
     ra = c.post(f"/v1/admin/applications/{app['id']}/approve", headers=OFFICER, json={})
     assert ra.status_code == 200, ra.text
     r = chat.say("menu")
-    assert client["accountNo"] in chat.texts(r) and "6. Family" in chat.texts(r) and "7. Group" in chat.texts(r)
+    assert client["accountNo"] in chat.texts(r) and "6️⃣  Children" in chat.texts(r) and "7️⃣  Group" in chat.texts(r) and "FAMILY AND GROUPS" in chat.texts(r)
 
     # payments and balances go through the gateway as the member (stubbed here; Payments has its own tests)
     calls = []
@@ -165,7 +165,7 @@ def test_full_onboarding_then_payment(env, monkeypatch):
 
     monkeypatch.setattr(whatsapp, "_as_member", fake_as_member)
     r = chat.say("2")
-    assert "Savings balance: UGX 40,000" in chat.texts(r)
+    assert "UGX 40,000" in chat.texts(r)
     chat.say("menu")
     r = chat.say("1")
     t = chat.texts(r)

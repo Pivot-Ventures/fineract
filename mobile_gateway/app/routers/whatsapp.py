@@ -1052,10 +1052,13 @@ async def _on_submitted(out, s, msg, phone, digits):
 
 # ---------------------------------------------------------------- member menu
 
-MENU = ("What would you like to do? Reply with a number:\n"
-        "1. Pay fees, shares or savings\n2. My balances\n3. Save money (deposit)\n4. My payments and receipts\n"
-        "5. Statement (PDF)\n6. Family: children's accounts\n7. Group or organisation\n8. Update my details\n"
-        "9. News from the Scheme\n10. Talk to a person")
+RULE = "━━━━━━━━━━━━━━━"
+MENU = (f"{RULE}\n"
+        "💳 *MONEY*\n1️⃣  Pay fees, shares or savings\n2️⃣  My balances\n3️⃣  Save money\n\n"
+        "🧾 *RECORDS*\n4️⃣  Payments and receipts\n5️⃣  Statement (PDF)\n\n"
+        "👨‍👩‍👧 *FAMILY AND GROUPS*\n6️⃣  Children's accounts\n7️⃣  Group or organisation\n\n"
+        "⚙️ *MORE*\n8️⃣  Update my details\n9️⃣  News from the Scheme\n🔟  Talk to a person\n"
+        f"{RULE}\n_Reply with a number, for example *1*. Reply MENU any time to come back here._")
 
 MENU_ACTIONS = {
     "1": "pay", "pay": "pay", "pay now": "pay", "2": "balances", "balances": "balances", "my balances": "balances",
@@ -1071,7 +1074,7 @@ MENU_ACTIONS = {
 
 def _member_menu(out: Out, s: dict, member):
     s.update(state="menu", data={}, app_id=None, token=None)
-    out.say(f"Welcome 👋 Member *{member['account_no']}*.\n\n{MENU}")
+    out.say(f"🌱 *{brand()}*\nWelcome back 👋\nMember no. *{member['account_no']}*\n\n{MENU}")
 
 
 async def _on_menu(out, s, msg, phone, digits):
@@ -1118,13 +1121,17 @@ async def _balances(out: Out, cid: int, digits: str):
     sh, sv, sub, jf = o.get("shares", {}), o.get("savings", {}), o.get("subscription", {}), o.get("joiningFee", {})
     rs = await _as_member(cid, digits, "GET", "/v1/savings/summary")
     total = rs.json().get("totalBalance") if rs.status_code == 200 else None
-    lines = [f"*{o.get('name', 'Member')}* · {o.get('memberNo', '')}",
-             f"Savings balance: {money(total)}" if total is not None else "Savings balance: unavailable",
-             f"Shares: {sh.get('held', 0)} (worth {money(sh.get('value', (sh.get('held', 0) or 0) * (sh.get('unitPrice') or 0)))})",
-             f"This month's savings: {money(sv.get('thisMonth'))} of {money(sv.get('monthlyMinimum'))} minimum",
-             f"Annual subscription: {str(sub.get('status', '—')).replace('_', ' ')}",
-             f"Joining fee: {str(jf.get('status', '—')).replace('_', ' ')}"]
-    out.say("\n".join(lines) + "\n\nReply MENU for the menu.")
+    def mark(status):
+        t = str(status or "—").replace("_", " ")
+        return ("✅ " if t in ("paid", "active", "current", "complete", "completed") else "⏳ ") + t
+
+    lines = [f"💳 *My account*", f"*{o.get('name', 'Member')}* · {o.get('memberNo', '')}", RULE,
+             f"💰 *Savings*  {money(total)}" if total is not None else "💰 *Savings*  unavailable",
+             f"📈 *Shares*  {sh.get('held', 0)} · worth {money(sh.get('value', (sh.get('held', 0) or 0) * (sh.get('unitPrice') or 0)))}",
+             f"🗓 *This month*  {money(sv.get('thisMonth'))} of {money(sv.get('monthlyMinimum'))}",
+             f"🧾 *Annual subscription*  {mark(sub.get('status'))}",
+             f"🪪 *Joining fee*  {mark(jf.get('status'))}", RULE]
+    out.say("\n".join(lines) + "\n_Reply MENU to go back._")
 
 
 # ---- payments
