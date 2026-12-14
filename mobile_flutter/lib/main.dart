@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+
 import 'demo/demo_store.dart';
+import 'screens/portal_shell.dart';
+
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
 import 'api/gateway_api.dart';
 import 'brand/brand.dart';
 import 'features/registration/application_status_screen.dart';
@@ -18,10 +22,7 @@ const bool kDemo = bool.fromEnvironment('DEMO');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-    ),
+    const SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.dark),
   );
   final state = kDemo
       ? AppState(
@@ -64,11 +65,19 @@ class _MemberAppState extends State<MemberApp> {
         // Keep UI dense — ignore oversized system font scale.
         builder: (context, child) {
           final mq = MediaQuery.of(context);
-          final app = MediaQuery(
-            data: mq.copyWith(
-              textScaler: mq.textScaler.clamp(minScaleFactor: 0.90, maxScaleFactor: 1.0),
-            ),
+          final scaled = MediaQuery(
+            data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.90, maxScaleFactor: 1.0)),
             child: child ?? const SizedBox.shrink(),
+          );
+          // Web portal on a wide screen: signed-out screens sit beside a brand panel.
+          final app = ListenableBuilder(
+            listenable: widget.state,
+            builder: (context, _) {
+              final p = widget.state.phase;
+              final signedOut = p == AuthPhase.needsActivation || p == AuthPhase.locked;
+              if (brand.fonts.display == null || !signedOut || mq.size.width < kPortalBreakpoint) return scaled;
+              return Material(child: AuthSplitFrame(child: scaled));
+            },
           );
           if (!widget.state.demo) return app;
           return Banner(message: 'DEMO', location: BannerLocation.topEnd, child: app);

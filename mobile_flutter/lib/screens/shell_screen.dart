@@ -19,6 +19,7 @@ import 'deposit_screen.dart';
 import 'home_screen.dart';
 import 'loans_screen.dart';
 import 'more_screen.dart';
+import 'portal_shell.dart';
 import 'statement_screen.dart';
 import 'transfer_screen.dart';
 
@@ -233,6 +234,8 @@ class _ShellScreenState extends State<ShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Wide screens (the web portal on a laptop or tablet in landscape): sidebar layout.
+    if (_zera && isPortalWidth(context)) return const PortalShell();
     final state = context.watch<AppState>();
     final initials = state.session?.initials ?? '?';
     final showBack = !_isRootTab && _route != _fabRoute;
