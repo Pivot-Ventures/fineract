@@ -32,23 +32,87 @@ class ShellTab {
 /// Scheme dashboard with a Pay FAB (fees, shares, savings).
 List<ShellTab> leftTabs(Brand b) => b.id == 'zera'
     ? [
-        ShellTab('home', NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted)),
-        const ShellTab('savings', NavSpec('Savings', Icons.savings_outlined, Icons.savings_rounded, PivoColors.navTransfer, PivoColors.navTransferMuted)),
+        ShellTab(
+          'home',
+          NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted),
+        ),
+        // Zera: one brand green for every tab (the website uses a single accent), flame orange for Inbox.
+        ShellTab(
+          'savings',
+          NavSpec(
+            'Savings',
+            Icons.savings_outlined,
+            Icons.savings_rounded,
+            PivoColors.navHome,
+            PivoColors.navHomeMuted,
+          ),
+        ),
       ]
     : [
-        ShellTab('home', NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted)),
-        const ShellTab('transfer', NavSpec('Transfer', Icons.swap_horiz_rounded, Icons.swap_horiz_rounded, PivoColors.navTransfer, PivoColors.navTransferMuted)),
+        ShellTab(
+          'home',
+          NavSpec('Home', Icons.home_outlined, Icons.home_rounded, PivoColors.navHome, PivoColors.navHomeMuted),
+        ),
+        const ShellTab(
+          'transfer',
+          NavSpec(
+            'Transfer',
+            Icons.swap_horiz_rounded,
+            Icons.swap_horiz_rounded,
+            PivoColors.navTransfer,
+            PivoColors.navTransferMuted,
+          ),
+        ),
       ];
 
 List<ShellTab> rightTabs(Brand b) => b.id == 'zera'
-    ? const [
-        ShellTab('inbox', NavSpec('Inbox', Icons.notifications_outlined, Icons.notifications_rounded, PivoColors.navBills, PivoColors.navBillsMuted)),
-        ShellTab('more', NavSpec('More', Icons.grid_view_outlined, Icons.grid_view_rounded, PivoColors.navMore, PivoColors.navMoreMuted)),
+    ? [
+        ShellTab(
+          'inbox',
+          NavSpec(
+            'Inbox',
+            Icons.notifications_outlined,
+            Icons.notifications_rounded,
+            PivoColors.highlight,
+            PivoColors.navHomeMuted,
+          ),
+        ),
+        ShellTab(
+          'more',
+          NavSpec(
+            'More',
+            Icons.grid_view_outlined,
+            Icons.grid_view_rounded,
+            PivoColors.navHome,
+            PivoColors.navHomeMuted,
+          ),
+        ),
       ]
     : const [
-        ShellTab('bills', NavSpec('Bills', Icons.receipt_long_outlined, Icons.receipt_long_rounded, PivoColors.navBills, PivoColors.navBillsMuted)),
-        ShellTab('loans', NavSpec('Loans', Icons.percent_rounded, Icons.percent_rounded, PivoColors.navLoans, PivoColors.navLoansMuted)),
-        ShellTab('more', NavSpec('More', Icons.grid_view_outlined, Icons.grid_view_rounded, PivoColors.navMore, PivoColors.navMoreMuted)),
+        ShellTab(
+          'bills',
+          NavSpec(
+            'Bills',
+            Icons.receipt_long_outlined,
+            Icons.receipt_long_rounded,
+            PivoColors.navBills,
+            PivoColors.navBillsMuted,
+          ),
+        ),
+        ShellTab(
+          'loans',
+          NavSpec('Loans', Icons.percent_rounded, Icons.percent_rounded, PivoColors.navLoans, PivoColors.navLoansMuted),
+        ),
+        ShellTab(
+          'more',
+          NavSpec(
+            'More',
+            Icons.grid_view_outlined,
+            Icons.grid_view_rounded,
+            PivoColors.navMore,
+            PivoColors.navMoreMuted,
+          ),
+        ),
       ];
 
 class ShellScreen extends StatefulWidget {
@@ -236,7 +300,12 @@ class _ShellScreenState extends State<ShellScreen> {
 /// Option B — full-width notched bar.
 /// Equal Expanded panes L/R keep the FAB notch screen-centered.
 class _CenterNotchDock extends StatelessWidget {
-  const _CenterNotchDock({required this.left, required this.right, required this.selectedIndex, required this.onSelect});
+  const _CenterNotchDock({
+    required this.left,
+    required this.right,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
   final List<NavSpec> left;
   final List<NavSpec> right;
   final int selectedIndex;
@@ -395,7 +464,12 @@ class _LowerCenterDockedFabLocation extends FloatingActionButtonLocation {
 }
 
 class _DepositFab extends StatelessWidget {
-  const _DepositFab({required this.onTap, required this.selected, this.label = 'Deposit', this.icon = Icons.add_rounded});
+  const _DepositFab({
+    required this.onTap,
+    required this.selected,
+    this.label = 'Deposit',
+    this.icon = Icons.add_rounded,
+  });
   final VoidCallback onTap;
   final bool selected;
   final String label;
@@ -413,7 +487,10 @@ class _DepositFab extends StatelessWidget {
         },
         elevation: 5,
         highlightElevation: 7,
-        backgroundColor: selected ? PivoColors.good : PivoColors.deposit,
+        // Zera's Pay button uses the brand green; Pivosacc keeps its deposit green.
+        backgroundColor: Brand.current.id == 'zera'
+            ? (selected ? PivoColors.accent900 : PivoColors.accent)
+            : (selected ? PivoColors.good : PivoColors.deposit),
         foregroundColor: Colors.white,
         shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 3)),
         child: Column(

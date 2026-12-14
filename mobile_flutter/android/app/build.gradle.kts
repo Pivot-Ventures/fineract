@@ -33,6 +33,7 @@ android {
         // Placeholder Zera id until the Scheme confirms its Play Store package name.
         applicationId = brandAppId
         manifestPlaceholders["appLabel"] = brandLabel
+        manifestPlaceholders["appIcon"] = if (brand == "zera") "@mipmap/ic_launcher_zera" else "@mipmap/ic_launcher"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

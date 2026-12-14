@@ -1,19 +1,91 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
+
 import '../api/gateway_api.dart';
 import '../brand/brand.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'common.dart';
 
-/// Brand logo from the brand config (placeholder SVG until the real artwork lands).
+/// Brand logo (Zera: the shield emblem from zeracovenantscheme.org).
 class BrandLogo extends StatelessWidget {
   const BrandLogo({super.key, this.size = 56});
   final double size;
   @override
   Widget build(BuildContext context) =>
       SvgPicture.asset(Brand.current.logoAsset, width: size, height: size, semanticsLabel: Brand.current.name);
+}
+
+/// Headline on the dark sign-in screens: the brand's display serif (a little larger, regular weight)
+/// when it has one, otherwise bold body text.
+TextStyle darkHeadline(double size) {
+  final display = Brand.current.fonts.display;
+  return display == null
+      ? TextStyle(color: Colors.white, fontSize: size, fontWeight: FontWeight.w700)
+      : TextStyle(color: Colors.white, fontSize: size * 1.3, fontFamily: display, height: 1.1);
+}
+
+/// Logo, wordmark and tagline for the dark welcome and sign-in screens. Brands with a display
+/// font get the website look: a small letter-spaced wordmark and a large serif tagline.
+class BrandHero extends StatelessWidget {
+  const BrandHero({super.key, this.logoSize = 84, this.showTagline = true});
+  final double logoSize;
+  final bool showTagline;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.current;
+    final accent = b.colors.secondary ?? b.colors.onDarkLink;
+    final display = b.fonts.display;
+    final children = <Widget>[
+      Center(child: BrandLogo(size: logoSize)),
+      const SizedBox(height: 14),
+      Text(
+        b.wordmark,
+        textAlign: TextAlign.center,
+        style: TextStyle(color: accent, fontWeight: FontWeight.w700, letterSpacing: 2.2, fontSize: 12.5),
+      ),
+    ];
+    if (showTagline) {
+      children.add(const SizedBox(height: 10));
+      if (display == null) {
+        children.add(
+          Text(
+            b.tagline,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.8), height: 1.4),
+          ),
+        );
+      } else {
+        final base = TextStyle(fontFamily: display, color: Colors.white, fontSize: 40, height: 1.05);
+        final em = b.taglineEmphasis;
+        final at = em == null ? -1 : b.tagline.indexOf(em);
+        children.add(
+          Text.rich(
+            at < 0
+                ? TextSpan(text: b.tagline, style: base)
+                : TextSpan(
+                    style: base,
+                    children: [
+                      TextSpan(text: b.tagline.substring(0, at)),
+                      TextSpan(
+                        text: em,
+                        style: TextStyle(
+                          color: accent,
+                          fontStyle: b.fonts.displayItalic ? FontStyle.italic : FontStyle.normal,
+                        ),
+                      ),
+                      TextSpan(text: b.tagline.substring(at + em!.length)),
+                    ],
+                  ),
+            textAlign: TextAlign.center,
+          ),
+        );
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children);
+  }
 }
 
 /// A pushed feature screen: app bar + body constrained to a readable width on web/tablets.
@@ -45,8 +117,13 @@ class MaxWidth extends StatelessWidget {
   final Widget child;
   final double width;
   @override
-  Widget build(BuildContext context) =>
-      Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: child));
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width),
+      child: child,
+    ),
+  );
 }
 
 class ErrorPane extends StatelessWidget {
@@ -64,7 +141,11 @@ class ErrorPane extends StatelessWidget {
           children: [
             Icon(icon, size: 40, color: PivoColors.muted),
             const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: PivoColors.muted, height: 1.4)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: PivoColors.muted, height: 1.4),
+            ),
             if (onRetry != null) ...[
               const SizedBox(height: 12),
               OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
@@ -134,10 +215,7 @@ class AsyncBodyState<T> extends State<AsyncBody<T>> {
           : e.toString();
       return ErrorPane(message: msg, onRetry: reload);
     }
-    return RefreshIndicator(
-      onRefresh: reload,
-      child: widget.builder(context, _data as T, reload),
-    );
+    return RefreshIndicator(onRefresh: reload, child: widget.builder(context, _data as T, reload));
   }
 }
 
@@ -155,7 +233,10 @@ class StatusPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 13, color: color), const SizedBox(width: 4)],
-          Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 11.5)),
+          Text(
+            label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 11.5),
+          ),
         ],
       ),
     );
@@ -174,13 +255,18 @@ class InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 4, child: Text(label, style: const TextStyle(color: PivoColors.muted, fontSize: 13))),
+          Expanded(
+            flex: 4,
+            child: Text(label, style: const TextStyle(color: PivoColors.muted, fontSize: 13)),
+          ),
           const SizedBox(width: 12),
           Expanded(
             flex: 6,
-            child: Text(value,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600, fontSize: 13.5)),
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600, fontSize: 13.5),
+            ),
           ),
         ],
       ),
@@ -200,14 +286,25 @@ class Panel extends StatelessWidget {
     return Card(
       color: color,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child)),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }
 
 /// Tile used in feature lists (More, dashboard shortcuts).
 class NavTile extends StatelessWidget {
-  const NavTile({super.key, required this.icon, required this.title, this.subtitle, this.onTap, this.trailing, this.color});
+  const NavTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.onTap,
+    this.trailing,
+    this.color,
+  });
   final IconData icon;
   final String title;
   final String? subtitle;
@@ -228,7 +325,9 @@ class NavTile extends StatelessWidget {
           child: Icon(icon, color: c, size: 21),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
-        subtitle: subtitle == null ? null : Text(subtitle!, style: const TextStyle(fontSize: 12, color: PivoColors.muted)),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle!, style: const TextStyle(fontSize: 12, color: PivoColors.muted)),
         trailing: trailing ?? const Icon(Icons.chevron_right_rounded, color: PivoColors.muted),
       ),
     );

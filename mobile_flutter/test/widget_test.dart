@@ -27,11 +27,11 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await t.pumpWidget(wrap(state, const WelcomeScreen()));
       await settle(t);
-      expect(find.text(b.name), findsOneWidget);
+      expect(find.text(b.wordmark), findsOneWidget);
       expect(buildAppTheme().colorScheme.primary, b.colors.accent);
       expect(PivoColors.accent900, b.colors.accent900);
       final scaffold = t.widget<Scaffold>(find.byType(Scaffold).first);
-      expect(scaffold.backgroundColor, b.colors.accent900);
+      expect(scaffold.backgroundColor, b.colors.darkSurface ?? b.colors.accent900);
     }
     // The other brand's name never leaks into shared UI.
     Brand.current = Brand.zera;

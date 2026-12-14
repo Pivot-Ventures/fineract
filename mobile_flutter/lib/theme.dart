@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import 'brand/brand.dart';
 
 class PivoColors {
@@ -11,6 +12,9 @@ class PivoColors {
   static Color get accent50 => Brand.current.colors.accent50;
   static Color get highlight => Brand.current.colors.highlight;
   static Color get onDarkLink => Brand.current.colors.onDarkLink;
+  static Color get secondary => Brand.current.colors.secondary ?? Brand.current.colors.highlight;
+  static Color get ink => Brand.current.colors.ink;
+  static Color get darkSurface => Brand.current.colors.darkSurface ?? Brand.current.colors.accent900;
   static const ochre = Color(0xFF9E661F);
   static const ochreSoft = Color(0xFFFBF1DF);
   static const good = Color(0xFF2E6B4F);
@@ -19,7 +23,7 @@ class PivoColors {
   static const depositSoft = Color(0xFFE6F6EE);
   static const withdraw = Color(0xFFC62828);
   static const withdrawSoft = Color(0xFFFDECEA);
-  static const bg = Color(0xFFF4F5F7);
+  static Color get bg => Brand.current.colors.background;
   static const muted = Color(0xFF7A7A7D);
   static const momo = Color(0xFFFFCC00);
   static const airtel = Color(0xFFED1C24);
@@ -30,7 +34,7 @@ class PivoColors {
 
   // Dock / nav semantic colors (Option B — always colored)
   static Color get navHome => Brand.current.colors.accent;
-  static const navHomeMuted = Color(0xFF788CB4);
+  static Color get navHomeMuted => Color.lerp(Brand.current.colors.accent, const Color(0xFFB8BEC6), 0.55)!;
   static const navTransfer = Color(0xFF0D9488);
   static const navTransferMuted = Color(0xFF6BB5AE);
   static const navBills = Color(0xFFD97706);
@@ -41,7 +45,6 @@ class PivoColors {
   static const navMoreMuted = Color(0xFF94A3B8);
 }
 
-
 /// Material theme for the running brand.
 ThemeData buildAppTheme() {
   final base = ColorScheme.fromSeed(
@@ -51,16 +54,24 @@ ThemeData buildAppTheme() {
   );
   return ThemeData(
     useMaterial3: true,
-    // Web: bundled font (no font CDN). Phones keep their system font.
-    fontFamily: kIsWeb ? 'AppRoboto' : null,
+    // A brand font is bundled and used everywhere. Otherwise: web gets bundled Roboto (no font
+    // CDN) and phones keep their system font.
+    fontFamily: Brand.current.fonts.body ?? (kIsWeb ? 'AppRoboto' : null),
     colorScheme: base.copyWith(
       primary: PivoColors.accent,
       secondary: PivoColors.good,
       error: PivoColors.withdraw,
       surface: Colors.white,
+      onSurface: PivoColors.ink,
       surfaceContainerHighest: PivoColors.accent50,
     ),
     scaffoldBackgroundColor: PivoColors.bg,
+    // ThemeData.light()'s text styles carry a baked-in Roboto family, so set the family here too.
+    textTheme: ThemeData.light().textTheme.apply(
+      fontFamily: Brand.current.fonts.body ?? (kIsWeb ? 'AppRoboto' : null),
+      bodyColor: PivoColors.ink,
+      displayColor: PivoColors.ink,
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: PivoColors.bg,
       foregroundColor: PivoColors.accent900,
@@ -89,10 +100,7 @@ ThemeData buildAppTheme() {
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(
-          size: 24,
-          color: selected ? PivoColors.accent : PivoColors.muted,
-        );
+        return IconThemeData(size: 24, color: selected ? PivoColors.accent : PivoColors.muted);
       }),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -136,39 +144,35 @@ ThemeData buildAppTheme() {
         side: BorderSide(color: Colors.black.withValues(alpha: 0.06)),
       ),
     ),
-    dividerTheme: DividerThemeData(
-      color: Colors.black.withValues(alpha: 0.06),
-      thickness: 1,
-      space: 1,
-    ),
+    dividerTheme: DividerThemeData(color: Colors.black.withValues(alpha: 0.06), thickness: 1, space: 1),
   );
 }
 
 ThemeData depositTheme(ThemeData base) => base.copyWith(
-      colorScheme: base.colorScheme.copyWith(primary: PivoColors.deposit),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: PivoColors.deposit,
-          foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-        ),
-      ),
-    );
+  colorScheme: base.colorScheme.copyWith(primary: PivoColors.deposit),
+  filledButtonTheme: FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      backgroundColor: PivoColors.deposit,
+      foregroundColor: Colors.white,
+      minimumSize: const Size.fromHeight(48),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+    ),
+  ),
+);
 
 ThemeData withdrawTheme(ThemeData base) => base.copyWith(
-      colorScheme: base.colorScheme.copyWith(primary: PivoColors.withdraw),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: PivoColors.withdraw,
-          foregroundColor: Colors.white,
-          minimumSize: const Size.fromHeight(48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-        ),
-      ),
-    );
+  colorScheme: base.colorScheme.copyWith(primary: PivoColors.withdraw),
+  filledButtonTheme: FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      backgroundColor: PivoColors.withdraw,
+      foregroundColor: Colors.white,
+      minimumSize: const Size.fromHeight(48),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+    ),
+  ),
+);
 
 @Deprecated('Use buildAppTheme')
 ThemeData buildPivosaccTheme() => buildAppTheme();
