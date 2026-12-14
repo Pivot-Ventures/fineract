@@ -57,6 +57,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("LIPACHAT_API_KEY", "key-123")
     monkeypatch.setenv("LIPACHAT_FROM", "256700000000")
     monkeypatch.setenv("WA_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setenv("WA_IMAGE_PAUSE", "0")
     sent: list = []
     fetched: list = []
 

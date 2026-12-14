@@ -111,6 +111,7 @@ class WaSettings:
     dry_run: bool          # log instead of sending (local development without a LipaChat key)
     balances: bool
     session_hours: int
+    image_pause: float
     otp_channel: str
 
     @classmethod
@@ -123,6 +124,7 @@ class WaSettings:
             dry_run=_env("WA_DRY_RUN").lower() == "true",
             balances=_env("WA_BALANCES", "true").lower() != "false",
             session_hours=int(_env("WA_SESSION_HOURS", "24") or 24),
+            image_pause=float(_env("WA_IMAGE_PAUSE", "3") or 0),
             otp_channel=_env("WA_OTP_CHANNEL", "sms").lower(),
         )
 
@@ -225,6 +227,8 @@ class Out:
                 elif kind == "image":
                     try:
                         await send_image(self.to, *text)
+                        # A picture takes longer to reach the phone than text; wait so it lands first.
+                        await asyncio.sleep(cfg().image_pause)
                     except SendError as exc:       # a missing logo must never lose the welcome words
                         log.warning("whatsapp image failed, sending text: %s", exc)
                         await send_text(self.to, text[1])
