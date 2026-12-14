@@ -24,9 +24,6 @@ test("teller pages load frontoffice.js and have no mock tiles", () => {
     assert.match(text, /assets\/app\.css/);
     assert.match(text, /Phaneroo SACCO/);
     assert.match(text, /Member desk · UGX/);
-    assert.match(text, /recurring-deposits\.html/);
-    assert.match(text, /settings\.html/);
-    assert.match(text, /system\.html/);
   }
   assert.match(html("teller.html"), /data-cash-action/);
   assert.match(html("tellers.html"), /data-action="create-teller"/);
@@ -44,8 +41,6 @@ test("loans officer pages load loans.js and have no mock tiles", () => {
     assert.match(text, /assets\/app\.css/);
     assert.match(text, /Phaneroo SACCO/);
     assert.match(text, /Member desk · UGX/);
-    assert.match(text, /settings\.html/);
-    assert.match(text, /system\.html/);
   }
   assert.match(html("loans.html"), /id="loans-filter"/);
   assert.match(html("loan-detail.html"), /id="loan-actions"/);

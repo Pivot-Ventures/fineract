@@ -273,7 +273,7 @@
       sess.tfaValidToMs = isNaN(validTo) ? Date.now() + 60 * 60 * 1000 : validTo;
     }
     saveSession(sess);
-    return { session: sess };
+    return sess;
   }
 
   /* ---------- two-factor sign-in (Fineract /twofactor) ---------- */
