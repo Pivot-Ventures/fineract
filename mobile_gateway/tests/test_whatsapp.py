@@ -185,6 +185,32 @@ def test_full_onboarding_then_payment(env, monkeypatch):
         assert db.execute("SELECT COUNT(*) FROM whatsapp_watch").fetchone()[0] == 0
 
 
+def test_first_welcome_has_logo_and_note_later_ones_do_not(env):
+    c, core, outbox, sent, _ = env
+    chat = Chat(c, sent)
+    r = chat.say("Hi")
+    img = [m for m in r if m.get("mediaType") == "IMAGE"]
+    assert len(img) == 1 and img[0]["mediaUrl"] == "https://testserver/v1/whatsapp/brand/zera-welcome.png"
+    assert "Welcome to Zera Covenant Scheme" in img[0]["caption"] and "Multiplying the seed" in img[0]["caption"]
+    assert last_buttons(r) == ["join", "member", "human"]
+    png = c.get("/v1/whatsapp/brand/zera-welcome.png")
+    assert png.status_code == 200 and png.content[:8] == b"\x89PNG\r\n\x1a\n" and png.headers["content-type"] == "image/png"
+    r = chat.say("menu")                                   # not the first time: words and buttons only, no picture
+    assert "Welcome to Zera Covenant Scheme" in chat.texts(r)
+    assert not [m for m in r if m.get("mediaType")]
+
+
+def test_logo_failure_still_sends_the_welcome_words(env, monkeypatch):
+    c, core, outbox, sent, _ = env
+
+    async def broken(to, url, caption):
+        raise whatsapp.SendError("no media")
+
+    monkeypatch.setattr(whatsapp, "send_image", broken)
+    r = Chat(c, sent).say("Hi")
+    assert "Welcome to Zera Covenant Scheme" in Chat.texts(r) and last_buttons(r) == ["join", "member", "human"]
+
+
 def test_underage_applicant_is_stopped_with_the_reason(env):
     c, core, outbox, sent, _ = env
     chat = Chat(c, sent)

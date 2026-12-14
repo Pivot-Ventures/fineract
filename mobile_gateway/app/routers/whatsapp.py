@@ -190,6 +190,12 @@ async def send_document(to: str, url: str, filename: str, caption: str) -> None:
         "filename": filename[:100], "caption": caption[:200]})
 
 
+async def send_image(to: str, url: str, caption: str) -> None:
+    await _post_lipachat("/api/v1/whatsapp/media", {
+        "messageId": uuid.uuid4().hex, "to": to, "from": cfg().sender, "mediaType": "IMAGE", "mediaUrl": url,
+        "caption": caption[:1000]})
+
+
 class Out:
     """Collects the replies of one turn so a failure to send never loses the state change."""
 
@@ -202,6 +208,9 @@ class Out:
     def ask(self, text: str, *buttons: tuple[str, str]):
         self.items.append(("buttons", text, list(buttons)))
 
+    def image(self, url: str, caption: str):
+        self.items.append(("image", (url, caption), None))
+
     def document(self, url: str, filename: str, caption: str):
         self.items.append(("doc", (url, filename, caption), None))
 
@@ -212,6 +221,12 @@ class Out:
                     await send_text(self.to, text)
                 elif kind == "doc":
                     await send_document(self.to, *text)
+                elif kind == "image":
+                    try:
+                        await send_image(self.to, *text)
+                    except SendError as exc:       # a missing logo must never lose the welcome words
+                        log.warning("whatsapp image failed, sending text: %s", exc)
+                        await send_text(self.to, text[1])
                 else:
                     await send_buttons(self.to, text, buttons)
             except SendError as exc:
@@ -525,11 +540,22 @@ def brand() -> str:
     return scheme.get().get("brand", {}).get("name", "Zera Covenant Scheme")
 
 
+DEFAULT_TAGLINE = "Multiplying the seed of purpose, faith and legacy"
+
+
 def welcome(out: Out, s: dict, known: bool):
     _reset(s, "welcome")
-    out.ask(f"Hello 👋 Welcome to *{brand()}*.\n\nJoin, pay and save from WhatsApp. By continuing you agree that we "
-            "may message you here about your membership. Reply STOP at any time to stop messages.",
-            ("join", "Join the Scheme"), ("member", "I'm already a member"), ("human", "Talk to a person"))
+    ctx = s.get("ctx") or {}
+    tagline = scheme.get().get("brand", {}).get("tagline", DEFAULT_TAGLINE)
+    buttons = (("join", "Join the Scheme"), ("member", "I'm already a member"), ("human", "Talk to a person"))
+    note = (f"🌱 *Welcome to {brand()}*\n_{tagline}_\n\n"
+            "We are glad you are here. Join the Scheme, pay your contributions and save, all from WhatsApp.\n\n"
+            "By continuing you agree that we may message you here about your membership. Reply STOP at any time to stop messages.")
+    if ctx.get("first") and ctx.get("base"):
+        out.image(f"{ctx['base'].rstrip('/')}/v1/whatsapp/brand/zera-welcome.png", note)
+        out.ask("How can we help you today?", *buttons)
+    else:
+        out.ask(note + "\n\nHow can we help you today?", *buttons)
 
 
 def human(out: Out):
@@ -568,11 +594,12 @@ async def _turn(msg: dict, ph: str, out: Out):
         return
     if _opted_out(ph):
         return
-    if not _row("SELECT 1 FROM whatsapp_optin WHERE phone_hash=?", (ph,)):
+    first = not _row("SELECT 1 FROM whatsapp_optin WHERE phone_hash=?", (ph,))
+    if first:
         _optin(ph, "in", "member_wrote_first")      # they messaged us first: we may answer them
     s = _load(ph)
     phone = e164(digits)
-    s["ctx"] = {"phone": phone, "ip": _ip_for(digits), "base": msg.get("base")}      # this turn only, never saved
+    s["ctx"] = {"phone": phone, "ip": _ip_for(digits), "base": msg.get("base"), "first": first}      # this turn only, never saved
     st = store()
 
     # 2. Global commands.
@@ -1751,6 +1778,15 @@ async def get_file(token: str, name: str):
     return Response(bytes(row["content"]), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{row["name"]}"', "X-Content-Type-Options": "nosniff",
                              "Cache-Control": "no-store"})
+
+
+@router.get("/v1/whatsapp/brand/zera-welcome.png")
+async def brand_image():
+    """The welcome banner LipaChat fetches. Public on purpose: it is only the Scheme's logo."""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    path = Path(__file__).resolve().parent.parent / "assets" / "zera-welcome.png"
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 # ---------------------------------------------------------------- webhooks
