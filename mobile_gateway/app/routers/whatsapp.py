@@ -365,7 +365,7 @@ def _opted_out(ph: str) -> bool:
 
 def _member_for(e164: str):
     """The active member registered with this phone number, if any."""
-    return _row("""SELECT client_id, account_no FROM registration_applications
+    return _row("""SELECT client_id, account_no, details FROM registration_applications
                    WHERE phone=? AND status='active' AND client_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1""", (e164,))
 
 
@@ -1074,7 +1074,12 @@ MENU_ACTIONS = {
 
 def _member_menu(out: Out, s: dict, member):
     s.update(state="menu", data={}, app_id=None, token=None)
-    out.say(f"🌱 *{brand()}*\nWelcome back 👋\nMember no. *{member['account_no']}*\n\n{MENU}")
+    try:
+        first = str((json.loads(member["details"] or "null") or {}).get("firstName") or "").strip()
+    except (ValueError, TypeError):
+        first = ""
+    hello = f"Welcome back, *{first}* 👋" if first else "Welcome back 👋"
+    out.say(f"🌱 *{brand()}*\n{hello}\nMember no. *{member['account_no']}*\n\n{MENU}")
 
 
 async def _on_menu(out, s, msg, phone, digits):

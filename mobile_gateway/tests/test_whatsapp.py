@@ -137,6 +137,7 @@ def test_full_onboarding_then_payment(env, monkeypatch):
     ra = c.post(f"/v1/admin/applications/{app['id']}/approve", headers=OFFICER, json={})
     assert ra.status_code == 200, ra.text
     r = chat.say("menu")
+    assert "Welcome back, *Achieng* 👋" in chat.texts(r)
     assert client["accountNo"] in chat.texts(r) and "6️⃣  Children" in chat.texts(r) and "7️⃣  Group" in chat.texts(r) and "FAMILY AND GROUPS" in chat.texts(r)
 
     # payments and balances go through the gateway as the member (stubbed here; Payments has its own tests)
