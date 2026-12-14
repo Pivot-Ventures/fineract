@@ -5,6 +5,7 @@ import '../../screens/login_screen.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
+import '../../screens/portal_shell.dart';
 import 'applicant_sign_in.dart';
 import 'draft_store.dart';
 import 'registration_flow.dart';
@@ -89,7 +90,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const BrandHero(logoSize: 104),
+                  // On the wide portal the brand panel beside this already carries the tagline.
+                  BrandHero(logoSize: 104, showTagline: !isPortalWidth(context)),
                   const SizedBox(height: 36),
                   if (_draft != null) ...[
                     Material(
