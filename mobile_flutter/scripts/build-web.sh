@@ -37,6 +37,32 @@ if grep -q "<script>" build/web/index.html; then
   exit 1
 fi
 
+# Brand overlay: favicon and home-screen icons from web/brands/<brand>/, plus the brand's name and
+# colours in the page title and web-app manifest. Brands without a folder keep the shared files.
+if [[ -d "web/brands/$brand" ]]; then
+  cp -R "web/brands/$brand/." build/web/
+  BRAND="$brand" python3 - <<'PY'
+import json, os
+brand = os.environ["BRAND"]
+meta = {
+    "zera": {"name": "Zera Covenant Scheme", "short": "Zera", "bg": "#05301F", "theme": "#017949"},
+}.get(brand)
+if meta:
+    with open("build/web/manifest.json") as f:
+        m = json.load(f)
+    m.update(name=meta["name"], short_name=meta["short"], background_color=meta["bg"], theme_color=meta["theme"])
+    with open("build/web/manifest.json", "w") as f:
+        json.dump(m, f, indent=2)
+    with open("build/web/index.html") as f:
+        html = f.read()
+    html = html.replace("<title>Member portal</title>", f"<title>{meta['name']}</title>")
+    html = html.replace('content="Member portal">', f'content="{meta["short"]}">')
+    html = html.replace("</head>", f'  <meta name="theme-color" content="{meta["theme"]}">\n</head>', 1)
+    with open("build/web/index.html", "w") as f:
+        f.write(html)
+PY
+fi
+
 rm -rf "$out"
 mkdir -p "$out"
 cp -R build/web/. "$out/"
